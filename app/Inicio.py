@@ -1,5 +1,6 @@
 import streamlit as st
 
+from componentes.estilo import aplicar_estilo, cabecera
 
 st.set_page_config(
     page_title="Boccia JPAM",
@@ -7,9 +8,11 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+aplicar_estilo()
 
-st.title("Boccia JPAM")
-st.subheader("Registro y análisis de partidos")
+with st.container(key="cabecera"):
+    st.html(cabecera("Inicio", etiquetas=["Registro y análisis de partidos"]))
+
 st.write(
     "Bienvenido. Desde aquí puedes acceder a las herramientas de registro, "
     "consulta y análisis del proyecto."

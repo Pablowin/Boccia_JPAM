@@ -135,7 +135,7 @@ def cabecera(titulo: str, etiquetas: list[str] = (), en_vivo: bool = False) -> s
     <div class="bx-top">
       <div class="bx-brand">
         <div class="bx-logo"><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
-        <div><div class="bx-kicker">Boccia · Análisis de partido</div><div class="bx-title">{escape(titulo)}</div></div>
+        <div><div class="bx-kicker">Boccia · Registro y Análisis de partido</div><div class="bx-title">{escape(titulo)}</div></div>
       </div>
       <div class="bx-tags">{tags}</div>
     </div>"""
