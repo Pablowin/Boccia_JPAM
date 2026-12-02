@@ -101,6 +101,27 @@ with st.container(key="cabecera"):
     cab_izq.html(cabecera("Registro de lanzamientos"))
     controles = cab_der.container()     # se rellena después de leer la pista (ver abajo)
 
+mensaje_inicio = st.session_state.pop("mensaje_inicio_partido", None)
+if mensaje_inicio:
+    st.success(mensaje_inicio)
+
+if partido.get("nombre"):
+    st.markdown(
+        f"**{partido['nombre']}** · {partido['modalidad']} {partido['clase']}  \n"
+        f"🔴 {partido['equipo_rojo']} · 🔵 {partido['equipo_azul']}"
+    )
+    if partido["modalidad"] == "Equipos":
+        filas_integrantes = [
+            {
+                "Equipo": partido[f"equipo_{lado}"],
+                "Integrante": integrante["nombre_jugador"],
+                "Box": integrante["box"],
+            }
+            for lado, integrantes in partido["integrantes"].items()
+            for integrante in integrantes
+        ]
+        st.dataframe(filas_integrantes, hide_index=True, width="stretch")
+
 col_pista, col_panel = st.columns([5, 6], gap="large")
 
 with col_pista:
@@ -128,12 +149,19 @@ completo = not terminado and len(reg["base"]) == 1 + 2 * BOLAS_POR_COLOR and not
 lanzada = next((b for b in reg["trabajo"] if b["id"] == reg["lanzada"]), None)
 blanca_pendiente = not any(b["color"] == "B" for b in reg["trabajo"])
 totales = {c: sum(r[c] for r in partido["resultados"]) for c in ("R", "A")}
+modalidad_fijada = bool(partido.get("nombre")) or en_juego
+if partido.get("nombre"):
+    ayuda_modalidad = "Se fija al crear el partido"
+elif en_juego:
+    ayuda_modalidad = "Se fija al empezar el partido"
+else:
+    ayuda_modalidad = None
 
 with controles:
     c1, c2 = st.columns([3, 2], vertical_alignment="center")
     c1.segmented_control("Modalidad", list(MODALIDADES), key="modalidad", required=True,
-                         disabled=en_juego, label_visibility="collapsed",
-                         help="Se fija al empezar el partido" if en_juego else None)
+                         disabled=modalidad_fijada, label_visibility="collapsed",
+                         help=ayuda_modalidad)
     c2.toggle("Rejilla de zonas", key="rejilla")
 
 with col_panel:
