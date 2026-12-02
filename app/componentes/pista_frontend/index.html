@@ -50,6 +50,26 @@
   .pildora { fill: rgba(10, 17, 25, 0.9); }
   .txt-pildora { fill: #fff; font-size: 20px; font-weight: 700; }
   svg.colocando .suelo-campo { cursor: crosshair; }
+  .linea-v { stroke: #fff; stroke-width: 6; fill: none; stroke-linejoin: miter; }
+  .linea-fina { stroke: #fff; stroke-width: 2.4; fill: none; }
+  .no-valida { fill: rgba(15, 30, 51, 0.07); pointer-events: none; }
+  .paso { stroke-linecap: round; pointer-events: none; }
+  .paso-libre { stroke: #16A34A; stroke-opacity: 0.32; }
+  .paso-obstruido { stroke: #DC2626; stroke-opacity: 0.36; }
+  .eje-libre { stroke: #0E7A3E; stroke-width: 2.5; stroke-dasharray: 7 6; }
+  .eje-obstruido { stroke: #B91C1C; stroke-width: 2.5; stroke-dasharray: 7 6; }
+  .tiro { stroke: #F5B700; stroke-width: 3.5; }
+  .recto { stroke: rgba(255, 255, 255, 0.75); stroke-width: 2; stroke-dasharray: 4 5; }
+  .arco-angulo { fill: none; stroke: #F5B700; stroke-width: 4; }
+  .anillo-obst { fill: none; stroke: #DC2626; stroke-width: 5; }
+  .anillo-pen { fill: none; stroke: #F5B700; stroke-width: 4; stroke-dasharray: 4 3; }
+  .txt-pen { fill: #F5B700; font-size: 16px; font-weight: 800; }
+  .zona-pos { fill: rgba(255, 255, 255, 0.16); pointer-events: none; }
+  .zona-pos.fuerte { fill: rgba(245, 183, 0, 0.5); stroke: #F5B700; stroke-width: 2.5; }
+  .insignia-encima circle { fill: #F5B700; stroke: #1b1b1b; stroke-width: 1.5; }
+  .insignia-encima text { fill: #1b1b1b; font-size: 14px; font-weight: 800; }
+  .pildora-libre { fill: rgba(14, 122, 62, 0.95); }
+  .pildora-obstruido { fill: rgba(185, 28, 28, 0.95); }
 </style>
 </head>
 <body>
@@ -107,12 +127,20 @@
 // y crece hacia abajo: y_svg = (LARGO - y_campo) * 100.
 const ANCHO = 6, LARGO = 10, FONDO_BOX = 2.5;     // m
 const CM = 100;
-const R_BOLA = 17;                                  // radio dibujado (cm), exagerado para que se vea
+const R_BOLA = 21;                                  // radio dibujado (cm), exagerado para que se vea
+// Posición del lanzador dentro del box: y (m) del punto de salida. Igual que POSICIONES_BOX en pista.py.
+const POS_Y = { "Delante": -0.42, "Medio": -1.25, "Atrás": -2.08 };   // centro de cada tercio del box
+const ZONAS_BOX = ["Delante", "Medio", "Atrás"];
+const DIST_ENCIMA = 0.12;                           // m; igual que DIST_ENCIMA en pista.py
 const UMBRAL_MOVIDA = 0.01;                         // m
 const FUERA = { y0: 10.18, y1: 10.82 };            // franja para las bolas fuera, tras la línea de fondo
-const VB = { x: -50, y: -88, w: 664, h: 1350 };     // viewBox (cm): solo lo justo alrededor de la pista
-const FILAS_BOX = [-0.95, -1.4, -1.85];             // y (m) de las filas de bolas dentro de un box
+const VB = { x: -44, y: -80, w: 652, h: 1334 };     // viewBox (cm): solo lo justo alrededor de la pista
 const Y_BLANCA_BOX = -0.42;
+// Líneas oficiales (reglamento World Boccia, esquema del terreno de juego).
+const CRUZ = { x: 3, y: 5 };                         // 5 m desde la línea de fondo
+const LADO_DIANA = 0.35;                             // cuadro diana de 35 x 35 cm
+const V = [{ x: 0, y: 3 }, { x: 3, y: 1.5 }, { x: 6, y: 3 }];
+const MEDIO_PASO = 0.10;                             // m; igual que MEDIO_PASO en pista.py
 const NOMBRE = { B: "blanca", R: "roja", A: "azul" };
 
 const X = (m) => m * CM;
@@ -123,7 +151,7 @@ const Y = (m) => (LARGO - m) * CM;
 // estado.base:  foto confirmada con el último «Siguiente» (para ver qué se ha movido).
 const estado = {
   version: null, base: [], bolas: [], lanzada: null,
-  boxes: [], siguientes: {}, orden: 1, alto: 1000, rejilla: true,
+  boxes: [], siguientes: {}, orden: 1, alto: 1250, rejilla: true, pos: "Medio", posBoxes: {},
 };
 const ui = { sel: null, drag: null };
 let clavePista = "";
@@ -199,6 +227,92 @@ function puntuacion(lista) {
   return res;
 }
 
+/** Ángulo (grados) desde el box o hacia p, respecto a la perpendicular; + = derecha. */
+const anguloDe = (o, p) => (Math.atan2(p.x - o.x, p.y - o.y) * 180) / Math.PI;
+const fmtAngulo = (a) => (Math.abs(a) < 0.5 ? "0°" : `${Math.abs(a).toFixed(0)}° ${a > 0 ? "D" : "I"}`);
+
+/** Igual que analizar_lanzamiento de pista.py: origen, ángulo y bolas que tapan el paso a la blanca. */
+function analisisTiro(box, p, id) {
+  const o = { x: box - 0.5, y: POS_Y[estado.pos] };
+  const res = { o, p, angulo: p ? anguloDe(o, p) : null, blanca: null, obstaculos: [] };
+  const blanca = estado.base.find((b) => b.id === "B" && !b.fuera);
+  if (!blanca || id === "B") return res;
+  res.blanca = blanca;
+  const dx = blanca.x - o.x, dy = blanca.y - o.y, L = Math.hypot(dx, dy);
+  for (const b of estado.base) {
+    if (b.id === "B" || b.id === id || b.fuera) continue;
+    const t = ((b.x - o.x) * dx + (b.y - o.y) * dy) / L;
+    const perp = Math.abs((b.x - o.x) * dy - (b.y - o.y) * dx) / L;
+    if (t > 0 && t < L && perp < MEDIO_PASO) res.obstaculos.push(b.id);
+  }
+  return res;
+}
+
+/** Tiro que se analiza ahora: la bola que sale del box arrastrándose, o la lanzada en este turno. */
+function tiroActual(vis, d) {
+  if (d && d.origen === "box" && d.box) return analisisTiro(d.box, dentroCampo(d.p) ? d.p : null, d.id);
+  const l = vis.find((b) => b.id === estado.lanzada) || estado.bolas.find((b) => b.id === estado.lanzada);
+  if (!l || !l.box) return null;
+  return analisisTiro(l.box, l.fuera ? null : l, l.id);
+}
+
+function dibujarTiro(t) {
+  const p = [];
+  const ox = X(t.o.x), oy = Y(t.o.y);
+  const obstruido = t.obstaculos.length > 0;
+  if (t.blanca) {
+    const cls = obstruido ? "obstruido" : "libre";
+    p.push(`<line class="paso paso-${cls}" stroke-width="${2 * MEDIO_PASO * CM}" x1="${ox}" y1="${oy}" x2="${X(t.blanca.x)}" y2="${Y(t.blanca.y)}"/>`);
+    p.push(`<line class="eje-${cls}" x1="${ox}" y1="${oy}" x2="${X(t.blanca.x)}" y2="${Y(t.blanca.y)}"/>`);
+  }
+  if (t.p) {
+    const r = 80, a = (t.angulo * Math.PI) / 180;
+    p.push(`<line class="recto" x1="${ox}" y1="${oy}" x2="${ox}" y2="${oy - 160}"/>`);
+    p.push(`<line class="tiro" x1="${ox}" y1="${oy}" x2="${X(t.p.x)}" y2="${Y(t.p.y)}"/>`);
+    if (Math.abs(t.angulo) >= 0.5) {
+      const x1 = ox + r * Math.sin(a), y1 = oy - r * Math.cos(a);
+      p.push(`<path class="arco-angulo" d="M${ox} ${oy - r} A${r} ${r} 0 0 ${t.angulo > 0 ? 1 : 0} ${x1.toFixed(1)} ${y1.toFixed(1)}"/>`);
+    }
+  }
+  return p;
+}
+
+function pildoraTiro(t) {
+  const partes = [];
+  if (t.angulo != null) partes.push(fmtAngulo(t.angulo));
+  if (t.blanca) partes.push(t.obstaculos.length ? `Paso obstruido (${t.obstaculos.join(", ")})` : "Paso libre");
+  if (!partes.length) return "";
+  const cls = !t.blanca ? "pildora" : t.obstaculos.length ? "pildora-obstruido" : "pildora-libre";
+  return pildora({ x: Math.min(Math.max(t.o.x, 1.2), ANCHO - 1.2), y: 0.62 }, partes.join(" · "), cls);
+}
+
+/** Id de la bola sobre la que descansa b (la más cercana a menos de DIST_ENCIMA), o null. */
+function encimaDe(b, lista) {
+  if (b.fuera || b.x == null) return null;
+  let mejor = null, dm = DIST_ENCIMA;
+  for (const o of lista) {
+    if (o.id === b.id || o.fuera || o.x == null) continue;
+    const dd = Math.hypot(o.x - b.x, o.y - b.y);
+    if (dd < dm) { dm = dd; mejor = o.id; }
+  }
+  return mejor;
+}
+
+/** Marcas de posición del lanzador dentro de cada box: la actual resaltada, las de lanzamientos previos tenues. */
+function marcasPosicion(d, vis) {
+  const p = [];
+  const actual = d && d.origen === "box" ? d.box : (vis.find((b) => b.id === estado.lanzada) || {}).box;
+  const dibujar1 = (box, pos, fuerte) => {
+    const i = ZONAS_BOX.indexOf(pos);
+    if (i < 0) return;
+    const h = (FONDO_BOX * CM) / ZONAS_BOX.length;
+    p.push(`<rect class="zona-pos${fuerte ? " fuerte" : ""}" x="${(box - 1) * CM}" y="${Y(0) + i * h}" width="${CM}" height="${h}"/>`);
+  };
+  for (const [box, pos] of Object.entries(estado.posBoxes)) if (Number(box) !== actual) dibujar1(Number(box), pos, false);
+  if (actual) dibujar1(actual, estado.pos, true);
+  return p;
+}
+
 function distanciaBlanca(lista, b) {
   const blanca = lista.find((x) => x.id === "B" && !x.fuera);
   if (!blanca || !b || b.id === "B" || b.fuera) return null;
@@ -218,6 +332,7 @@ function comunicar() {
     return {
       id: b.id, color: b.color, box: b.box ?? null, x: b.x, y: b.y, fuera: b.fuera,
       zona: b.fuera ? "F" : zona(b.x, b.y), dist: dist == null ? null : r2(dist),
+      penalizada: !!b.penalizada, encima: !!b.encima, encima_de: b.encima ? encimaDe(b, estado.bolas) : null,
     };
   });
   enviar("streamlit:setComponentValue", {
@@ -232,6 +347,8 @@ function recibir(a) {
   estado.orden = a.orden || 1;
   estado.base = a.base || [];
   estado.rejilla = a.rejilla !== false;
+  estado.pos = POS_Y[a.pos] != null ? a.pos : "Medio";
+  estado.posBoxes = a.pos_boxes || {};
   if (a.alto) estado.alto = a.alto;
   // Solo se reinicia el estado local cuando Python cambia la versión
   // (Siguiente, Cancelar, Reiniciar). El resto de reruns no pisan el arrastre.
@@ -283,18 +400,26 @@ function dibujarPista() {
     }
   }
 
-  // Líneas: separación de boxes, contorno, línea de lanzamiento y cruz.
+  // Zona no válida para la blanca: entre la línea de lanzamiento y la V.
+  const ptsV = V.map((q) => `${X(q.x)},${Y(q.y)}`).join(" ");
+  p.push(`<polygon class="no-valida" points="${X(0)},${Y(0)} ${ptsV} ${X(ANCHO)},${Y(0)}"/>`);
+
+  // Líneas oficiales: separación de boxes, contorno, línea de lanzamiento, V, cruz y cuadro diana.
   for (let i = 1; i < ANCHO; i++) {
     p.push(`<line class="linea" x1="${X(i)}" y1="${Y(0)}" x2="${X(i)}" y2="${Y(-FONDO_BOX)}"/>`);
   }
   p.push(`<rect class="linea" x="0" y="${Y(LARGO)}" width="${X(ANCHO)}" height="${altoTotal}"/>`);
   p.push(`<line class="linea-lanzamiento" x1="0" y1="${Y(0)}" x2="${X(ANCHO)}" y2="${Y(0)}"/>`);
-  const c = { x: 3, y: 3.75 }, brazo = 16;
-  p.push(`<path class="linea" d="M${X(c.x) - brazo} ${Y(c.y)} H${X(c.x) + brazo} M${X(c.x)} ${Y(c.y) - brazo} V${Y(c.y) + brazo}"/>`);
+  p.push(`<polyline class="linea-v" points="${ptsV}"/>`);
+  const c = CRUZ, brazo = 10, ld = LADO_DIANA * CM;
+  p.push(`<rect class="linea-fina" x="${X(c.x) - ld / 2}" y="${Y(c.y) - ld / 2}" width="${ld}" height="${ld}"/>`);
+  p.push(`<path class="linea-fina" d="M${X(c.x) - brazo} ${Y(c.y)} H${X(c.x) + brazo} M${X(c.x)} ${Y(c.y) - brazo} V${Y(c.y) + brazo}"/>`);
 
   // Etiquetas de las franjas (01, 12, ..., 910) y «F» (fuera) junto a su franja.
-  for (let y = 0; y < LARGO; y++) {
-    p.push(`<text class="etiqueta" x="-26" y="${Y(y + 0.5)}">${y}${y + 1}</text>`);
+  if (estado.rejilla) {
+    for (let y = 0; y < LARGO; y++) {
+      p.push(`<text class="etiqueta" x="-26" y="${Y(y + 0.5)}">${y}${y + 1}</text>`);
+    }
   }
   p.push(`<text class="etiqueta" x="-26" y="${Y((FUERA.y0 + FUERA.y1) / 2)}">F</text>`);
 
@@ -320,18 +445,27 @@ function bola(b, cx, cy, { origen, arrastrable = false, box = null, slot = null,
   if (s && s.id === b.id && s.origen === origen && (origen !== "box" || (s.box === box && s.slot === slot))) {
     anillos.push(`<circle class="anillo-sel" r="${r + 7 + 7 * anillos.length}"/>`);
   }
+  if (b.penalizada) {
+    anillos.push(`<circle class="anillo-pen" r="${r + 5}"/>`);
+    anillos.push(`<text class="txt-pen" y="${-r - 13}">P</text>`);
+  }
   const txt = b.color === "B" || !numero ? "" : `<text class="num" font-size="${Math.round(r * 1.1)}">${b.id.slice(1)}</text>`;
+  const insignia = b.encima
+    ? `<g class="insignia-encima" transform="translate(${r * 0.8} ${-r * 0.8})"><circle r="9"/><text>↑</text></g>` : "";
   return `<g class="${clases.join(" ")}" ${datos} transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})">` +
     `<circle class="zona-toque" r="${r + 14}"/>${anillos.join("")}` +
-    `<circle class="cuerpo-${b.color}" r="${r}" fill="url(#g${b.color})" filter="url(#sombra)"/>${txt}</g>`;
+    `<circle class="cuerpo-${b.color}" r="${r}" fill="url(#g${b.color})" filter="url(#${b.encima ? "sombraGrande" : "sombra"})"/>${txt}${insignia}</g>`;
 }
 
 function huecosBox(bx) {
   const x0 = (bx.numero - 1) * CM;
-  const cols = bx.cupo > 3 ? [30, 70] : [50];
+  const cols = bx.cupo > 3 ? [27, 73] : [50];
+  // Filas desde -0,95 m; si hay bolas extra (penalización) se aprietan para que quepan.
+  const filas = Math.ceil(bx.cupo / cols.length);
+  const paso = filas > 1 ? Math.min(0.46, 1.3 / (filas - 1)) : 0;
   return Array.from({ length: bx.cupo }, (_, i) => ({
     x: x0 + cols[i % cols.length],
-    y: Y(FILAS_BOX[Math.floor(i / cols.length)]),
+    y: Y(-0.95 - paso * Math.floor(i / cols.length)),
   }));
 }
 
@@ -343,7 +477,7 @@ function bolasEnBoxes(d) {
     const x0 = (bx.numero - 1) * CM;
     if (bx.diana) {
       const cx = x0 + CM / 2, cy = Y(Y_BLANCA_BOX);
-      p.push(`<circle class="hueco" cx="${cx}" cy="${cy}" r="${R_BOLA + 3}"/>`);
+      p.push(`<circle class="hueco" cx="${cx}" cy="${cy}" r="${R_BOLA + 1}"/>`);
       const enMano = d && d.id === "B";
       if (bx.blanca && !estado.bolas.some((b) => b.id === "B") && !enMano) {
         p.push(bola({ id: "B", color: "B" }, cx, cy, { origen: "box", arrastrable: puede, box: bx.numero, slot: -1 }));
@@ -356,7 +490,7 @@ function bolasEnBoxes(d) {
     const id = estado.siguientes[bx.color];
     const activa = puede && !soloBlanca && !!id;
     huecosBox(bx).forEach((h, i) => {
-      p.push(`<circle class="hueco" cx="${h.x}" cy="${h.y}" r="${R_BOLA + 3}"/>`);
+      p.push(`<circle class="hueco" cx="${h.x}" cy="${h.y}" r="${R_BOLA + 1}"/>`);
       if (i < quedan) {
         p.push(bola({ id: id || "", color: bx.color }, h.x, h.y,
           { origen: "box", arrastrable: activa, box: bx.numero, slot: i, numero: false }));
@@ -366,10 +500,10 @@ function bolasEnBoxes(d) {
   return p;
 }
 
-function pildora(q, texto) {
+function pildora(q, texto, cls = "pildora") {
   const w = texto.length * 11 + 26;
   return `<g transform="translate(${X(q.x).toFixed(1)} ${(Y(q.y) - R_BOLA - 30).toFixed(1)})" pointer-events="none">` +
-    `<rect class="pildora" x="${-w / 2}" y="-17" width="${w}" height="34" rx="17"/>` +
+    `<rect class="${cls}" x="${-w / 2}" y="-17" width="${w}" height="34" rx="17"/>` +
     `<text class="txt-pildora">${texto}</text></g>`;
 }
 
@@ -415,17 +549,30 @@ function dibujar() {
     p.push(`<line class="linea-diana" x1="${X(foco.x)}" y1="${Y(foco.y)}" x2="${X(blanca.x)}" y2="${Y(blanca.y)}"/>`);
   }
 
+  // Pasillo box → blanca (verde libre / rojo obstruido) y ángulo del lanzamiento.
+  const tiro = tiroActual(vis, d);
+  if (tiro) p.push(...dibujarTiro(tiro));
+
   // Bolas en el campo (la blanca primero, debajo).
   const enCampo = vis.filter((b) => !b.fuera && !(d && d.id === b.id))
-    .sort((a, b) => (a.id === "B" ? -1 : b.id === "B" ? 1 : 0));
+    .sort((a, b) => (a.id === "B" ? -1 : b.id === "B" ? 1 : 0) || (!!a.encima - !!b.encima));   // blanca debajo, bolas «encima» arriba
   for (const b of enCampo) p.push(bola(b, X(b.x), Y(b.y), { origen: "campo", arrastrable: true }));
 
+  // Bolas que tapan el paso (según la foto antes del tiro).
+  if (tiro) {
+    for (const id of tiro.obstaculos) {
+      const b = estado.base.find((x) => x.id === id);
+      if (b) p.push(`<circle class="anillo-obst" cx="${X(b.x)}" cy="${Y(b.y)}" r="${R_BOLA + 6}" pointer-events="none"/>`);
+    }
+  }
+
   p.push(...bolasEnBoxes(d));
+  p.push(...marcasPosicion(d, vis));
 
   // Bolas fuera.
   const fuera = estado.bolas.filter((b) => b.fuera && !(d && d.id === b.id));
   const yFuera = Y((FUERA.y0 + FUERA.y1) / 2);
-  fuera.forEach((b, i) => p.push(bola(b, 34 + i * 44, yFuera, { origen: "fuera", arrastrable: true })));
+  fuera.forEach((b, i) => p.push(bola(b, 30 + i * 48, yFuera, { origen: "fuera", arrastrable: true })));
   if (!fuera.length) {
     p.push(`<text class="ayuda-fuera" x="${X(ANCHO / 2)}" y="${yFuera}">Arrastra aquí las bolas que salgan del campo</text>`);
   }
@@ -442,6 +589,7 @@ function dibujar() {
   } else if (foco && blanca && foco.id !== "B") {
     p.push(pildora(foco, `${fmt(distanciaBlanca(vis, foco))} m`));
   }
+  if (tiro) p.push(pildoraTiro(tiro));
 
   gDin.innerHTML = p.join("");
   svg.classList.toggle("colocando", !!ui.sel);
@@ -556,13 +704,15 @@ if (enIframe) {
     { id: "B", color: "B", box: 3, x: 3.1, y: 4.2, fuera: false },
     { id: "R1", color: "R", box: 3, x: 2.85, y: 3.95, fuera: false },
     { id: "A1", color: "A", box: 4, x: 3.5, y: 4.6, fuera: false },
+    { id: "A2", color: "A", box: 4, x: 2.75, y: 2.2, fuera: false },
   ];
+  const lanzada = { id: "R2", color: "R", box: 3, x: 3.1, y: 4.2, fuera: false, encima: true };
   const boxes = [1, 2, 3, 4, 5, 6].map((n) => ({
     numero: n, color: n === 3 ? "R" : n === 4 ? "A" : null, cupo: n === 3 || n === 4 ? 6 : 0,
     restantes: n === 3 || n === 4 ? 5 : 0, diana: n === 3, blanca: false,
   }));
-  recibir({ version: 0, base: demo, trabajo: demo, lanzada: null, orden: 4, alto: 1000,
-    boxes, siguientes: { R: "R2", A: "A2" }, rejilla: true });
+  recibir({ version: 0, base: demo, trabajo: [...demo, lanzada], lanzada: "R2", orden: 5, alto: 1250,
+    boxes, siguientes: { R: "R2", A: "A3" }, rejilla: false, pos: "Atrás", pos_boxes: { 4: "Delante" } });
 }
 </script>
 </body>
