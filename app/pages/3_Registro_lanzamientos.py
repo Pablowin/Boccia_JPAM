@@ -1,13 +1,16 @@
 """Registro de lanzamientos sobre la pista.
 
-Prototipo visual: el partido y las posiciones se guardan en st.session_state,
-todavía no en la base de datos.
+Mientras se juega, el parcial se guarda en st.session_state; al cerrarlo
+(«Siguiente parcial» o «Terminar partido») se guarda en la base de datos.
 """
 
 import copy
 import math
+import sqlite3
 
 import streamlit as st
+
+from componentes.base_datos import guardar_parcial_pista
 
 from componentes.estilo import (NOMBRES, aplicar_estilo, cabecera, marcador, tabla_secuencia,
                                 tarjeta_lanzamiento)
@@ -146,9 +149,24 @@ def reiniciar_parcial() -> None:
     st.session_state.tipo_lanz = TIPOS_LANZAMIENTO[0]
 
 
-def _guardar_parcial() -> None:
-    """Guarda el parcial en curso (resultado y todos sus lanzamientos) y pasa al siguiente."""
+def _guardar_parcial() -> bool:
+    """Guarda el parcial en curso (resultado y todos sus lanzamientos) y pasa al siguiente.
+
+    Devuelve False si no se ha podido guardar en la base de datos (el parcial sigue abierto).
+    """
     partido, reg = st.session_state.partido, st.session_state.registro
+    if partido.get("id_partido"):
+        try:
+            guardar_parcial_pista(partido["id_partido"], partido["parcial"], reg["historial"],
+                                  reg["penalizaciones"], partido.get("jugador_por_box", {}))
+        except (ValueError, sqlite3.Error) as error:
+            st.session_state["error_guardado"] = (
+                f"No se ha podido guardar el parcial {partido['parcial']}: {error}")
+            return False
+    else:
+        st.session_state["error_guardado"] = (
+            "Este partido no se creó desde «Nuevo partido», así que el parcial "
+            "no se ha guardado en la base de datos.")
     partido["resultados"].append({
         "parcial": partido["parcial"], **reg["puntos_base"],
         "lanzamientos": [{k: v for k, v in h.items() if k != "foto"} for h in reg["historial"]],
@@ -157,6 +175,7 @@ def _guardar_parcial() -> None:
     })
     partido["parcial"] += 1
     reiniciar_parcial()
+    return True
 
 
 def cerrar_parcial() -> None:
@@ -165,8 +184,8 @@ def cerrar_parcial() -> None:
 
 def terminar_partido() -> None:
     """Termina el partido ahora: guarda el parcial en curso (si tiene lanzamientos) y cierra el marcador."""
-    if st.session_state.registro["historial"]:
-        _guardar_parcial()
+    if st.session_state.registro["historial"] and not _guardar_parcial():
+        return
     st.session_state.partido["finalizado"] = True
     reiniciar_parcial()
 
@@ -193,6 +212,9 @@ with st.container(key="cabecera"):
 mensaje_inicio = st.session_state.pop("mensaje_inicio_partido", None)
 if mensaje_inicio:
     st.success(mensaje_inicio)
+error_guardado = st.session_state.pop("error_guardado", None)
+if error_guardado:
+    st.error(error_guardado)
 
 if partido.get("nombre"):
     st.markdown(

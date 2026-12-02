@@ -259,7 +259,7 @@ def crear_partido(
     id_equipo_rojo: int,
     id_equipo_azul: int,
     ruta=PATH_DB,
-) -> None:
+) -> int:
     nombre = nombre_partido.strip()
     if not nombre:
         raise ValueError("El nombre del partido es obligatorio.")
@@ -267,16 +267,18 @@ def crear_partido(
         raise ValueError("Los equipos rojo y azul deben ser diferentes.")
 
     with conectar(ruta) as con:
-        con.execute(
+        cursor = con.execute(
             """
             INSERT INTO partido (id_equipo1, id_equipo2, nombre_partido)
             VALUES (?, ?, ?)
             """,
             (id_equipo_rojo, id_equipo_azul, nombre),
         )
-        
-#Parciales, lanzamientos y penalizaciones
-#La pista trabaja en metros y la base de datos en centímetros enteros.
+        return cursor.lastrowid
+
+
+# ── Parciales, lanzamientos y penalizaciones ────────────────────────────────
+# La pista trabaja en metros y la base de datos en centímetros enteros.
 
 
 def a_cm(metros: float | None) -> int | None:
@@ -289,20 +291,89 @@ def a_metros(cm: int | None) -> float | None:
     return None if cm is None else cm / 100
 
 
+def _insertar_parcial(con: sqlite3.Connection, id_partido: int, num_parcial: int) -> int:
+    existe = con.execute(
+        "SELECT 1 FROM parcial WHERE id_partido = ? AND num_parcial = ?",
+        (id_partido, num_parcial),
+    ).fetchone()
+    if existe:
+        raise ValueError(f"El parcial {num_parcial} de este partido ya está guardado.")
+    cursor = con.execute(
+        "INSERT INTO parcial (id_partido, num_parcial) VALUES (?, ?)",
+        (id_partido, num_parcial),
+    )
+    return cursor.lastrowid
+
+
+def _insertar_lanzamiento(
+    con: sqlite3.Connection,
+    id_parcial: int,
+    id_jugador: int,
+    id_bola: str,
+    foto: list[dict],
+    box: int | None = None,
+    posicion_box: str | None = None,
+    extremidad: str | None = None,
+    llegada: str | None = None,
+    retirada: bool = False,
+) -> int:
+    if id_bola not in {b["id"] for b in foto}:
+        raise ValueError(f"La bola lanzada ({id_bola}) no está en la foto.")
+
+    cursor = con.execute(
+        """
+        INSERT INTO observacion
+            (id_parcial, id_jugador, id_bola, box, posicion_box, extremidad, llegada, retirada)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            id_parcial, id_jugador, id_bola, box,
+            a_codigo(POSICION_BOX, posicion_box),
+            a_codigo(EXTREMIDAD, extremidad),
+            a_codigo(LLEGADA, llegada),
+            int(retirada),
+        ),
+    )
+    id_observacion = cursor.lastrowid
+
+    filas = []
+    for b in foto:
+        fuera = b.get("fuera") or b.get("x") is None or b.get("y") is None
+        filas.append((
+            id_observacion, b["id"],
+            None if fuera else a_cm(b["x"]),
+            None if fuera else a_cm(b["y"]),
+            0 if fuera else int(bool(b.get("encima"))),
+        ))
+    con.executemany(
+        "INSERT INTO posicion (id_observacion, id_bola, x, y, elevacion) VALUES (?, ?, ?, ?, ?)",
+        filas,
+    )
+    return id_observacion
+
+
+def _insertar_penalizacion(
+    con: sqlite3.Connection,
+    id_parcial: int,
+    id_jugador: int,
+    id_bola: str,
+    x: float | None,
+    y: float | None,
+) -> int:
+    cursor = con.execute(
+        """
+        INSERT INTO penalizacion (id_parcial, id_jugador, id_bola, x, y)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (id_parcial, id_jugador, id_bola, a_cm(x), a_cm(y)),
+    )
+    return cursor.lastrowid
+
+
 def crear_parcial(id_partido: int, num_parcial: int, ruta=PATH_DB) -> int:
     """Crea el parcial y devuelve su id_parcial."""
     with conectar(ruta) as con:
-        existe = con.execute(
-            "SELECT 1 FROM parcial WHERE id_partido = ? AND num_parcial = ?",
-            (id_partido, num_parcial),
-        ).fetchone()
-        if existe:
-            raise ValueError(f"El parcial {num_parcial} de este partido ya está guardado.")
-        cursor = con.execute(
-            "INSERT INTO parcial (id_partido, num_parcial) VALUES (?, ?)",
-            (id_partido, num_parcial),
-        )
-        return cursor.lastrowid
+        return _insertar_parcial(con, id_partido, num_parcial)
 
 
 def guardar_lanzamiento(
@@ -323,59 +394,106 @@ def guardar_lanzamiento(
     formato de la pista: {"id": "R2", "x": 2.35, "y": 4.1, "fuera": False, "encima": False},
     x e y en metros. ``posicion_box``, ``extremidad`` y ``llegada`` van en texto
     (los de codigos.py) y se guardan como número.
-    Se guarda todo o nada: si una bola falla, no se guarda el lanzamiento.
     """
-    if id_bola not in {b["id"] for b in foto}:
-        raise ValueError(f"La bola lanzada ({id_bola}) no está en la foto.")
-
     with conectar(ruta) as con:
-        cursor = con.execute(
-            """
-            INSERT INTO observacion
-                (id_parcial, id_jugador, id_bola, box, posicion_box, extremidad, llegada, retirada)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                id_parcial, id_jugador, id_bola, box,
-                a_codigo(POSICION_BOX, posicion_box),
-                a_codigo(EXTREMIDAD, extremidad),
-                a_codigo(LLEGADA, llegada),
-                int(retirada),
-            ),
-        )
-        id_observacion = cursor.lastrowid
-
-        filas = []
-        for b in foto:
-            fuera = b.get("fuera") or b.get("x") is None or b.get("y") is None
-            filas.append((
-                id_observacion, b["id"],
-                None if fuera else a_cm(b["x"]),
-                None if fuera else a_cm(b["y"]),
-                0 if fuera else int(bool(b.get("encima"))),
-            ))
-        con.executemany(
-            "INSERT INTO posicion (id_observacion, id_bola, x, y, elevacion) VALUES (?, ?, ?, ?, ?)",
-            filas,
-        )
-        return id_observacion
+        return _insertar_lanzamiento(con, id_parcial, id_jugador, id_bola, foto, box,posicion_box, extremidad, llegada, retirada)
 
 
-def guardar_penalizacion(
-    id_parcial: int,
-    id_jugador: int,
-    id_bola: str,
-    x: float | None,
-    y: float | None,
-    ruta=PATH_DB,
-) -> int:
+def guardar_penalizacion(id_parcial: int, id_jugador: int, id_bola: str, x: float | None, y: float | None, ruta=PATH_DB) -> int:
     """Guarda una bola de penalización (x e y en metros; None = fuera). Devuelve su id."""
     with conectar(ruta) as con:
-        cursor = con.execute(
+        return _insertar_penalizacion(con, id_parcial, id_jugador, id_bola, x, y)
+
+
+def guardar_parcial(
+    id_partido: int,
+    num_parcial: int,
+    lanzamientos: list[dict],
+    penalizaciones: list[dict] = (),
+    ruta=PATH_DB,
+) -> int:
+    """Guarda un parcial completo de una vez y devuelve su id_parcial.
+
+    Cada lanzamiento es un dict con los argumentos de ``guardar_lanzamiento``
+    (id_jugador, id_bola, foto, box...) y cada penalización, con los de
+    ``guardar_penalizacion`` (id_jugador, id_bola, x, y).
+    Todo o nada: si falla un solo lanzamiento, no se guarda nada del parcial.
+    """
+    with conectar(ruta) as con:
+        id_parcial = _insertar_parcial(con, id_partido, num_parcial)
+        for lanzamiento in lanzamientos:
+            _insertar_lanzamiento(con, id_parcial, **lanzamiento)
+        for penalizacion in penalizaciones:
+            _insertar_penalizacion(con, id_parcial, **penalizacion)
+        return id_parcial
+
+
+# ── Consultas para las gráficas ─────────────────────────────────────────────
+# Devuelven coordenadas en cm (como config.ANCHO, LARGO y CRUZ). x e y vacías = fuera.
+# id_partido=None devuelve todos los partidos.
+
+
+def fotos_finales(id_partido: int | None = None, ruta=PATH_DB) -> list[sqlite3.Row]:
+    """Posición de cada bola al terminar cada parcial (la foto del último lanzamiento)."""
+    with conectar(ruta) as con:
+        return con.execute(
             """
-            INSERT INTO penalizacion (id_parcial, id_jugador, id_bola, x, y)
-            VALUES (?, ?, ?, ?, ?)
+            WITH ultima AS (
+                SELECT id_parcial, MAX(id_observacion) AS id_observacion
+                FROM observacion
+                GROUP BY id_parcial
+            )
+            SELECT pa.id_partido, pa.num_parcial, pa.id_parcial, po.id_bola, b.color, po.x, po.y, po.elevacion
+            FROM ultima AS u
+            JOIN parcial AS pa ON pa.id_parcial = u.id_parcial
+            JOIN posicion AS po ON po.id_observacion = u.id_observacion
+            JOIN bola AS b ON b.id_bola = po.id_bola
+            WHERE :id_partido IS NULL OR pa.id_partido = :id_partido
+            ORDER BY pa.id_partido, pa.num_parcial, po.id_bola
             """,
-            (id_parcial, id_jugador, id_bola, a_cm(x), a_cm(y)),
-        )
-        return cursor.lastrowid
+            {"id_partido": id_partido},
+        ).fetchall()
+
+
+def lanzamientos_blanca(id_partido: int | None = None, ruta=PATH_DB) -> list[sqlite3.Row]:
+    """Cada lanzamiento de la blanca, con dónde quedó justo después.
+
+    valida = 1 solo en el último lanzamiento de la blanca de cada parcial; los
+    anteriores son intentos no válidos (reglamento 10.5).
+    """
+    with conectar(ruta) as con:
+        return con.execute(
+            """
+            SELECT pa.id_partido, pa.num_parcial, o.id_observacion,
+                   o.id_jugador, j.nombre_jugador, o.box, po.x, po.y,
+                   o.id_observacion = (
+                       SELECT MAX(o2.id_observacion) FROM observacion AS o2
+                       WHERE o2.id_parcial = o.id_parcial AND o2.id_bola = 'B'
+                   ) AS valida
+            FROM observacion AS o
+            JOIN parcial AS pa ON pa.id_parcial = o.id_parcial
+            JOIN jugador AS j ON j.id_jugador = o.id_jugador
+            JOIN posicion AS po ON po.id_observacion = o.id_observacion AND po.id_bola = 'B'
+            WHERE o.id_bola = 'B'
+              AND (:id_partido IS NULL OR pa.id_partido = :id_partido)
+            ORDER BY pa.id_partido, pa.num_parcial, o.id_observacion
+            """,
+            {"id_partido": id_partido},
+        ).fetchall()
+
+
+def listar_penalizaciones(id_partido: int | None = None, ruta=PATH_DB) -> list[sqlite3.Row]:
+    """Bolas de penalización con su color (el del lado que la lanza) y dónde quedaron."""
+    with conectar(ruta) as con:
+        return con.execute(
+            """
+            SELECT pa.id_partido, pa.num_parcial, pe.id_penalizacion,
+                   pe.id_jugador, pe.id_bola, b.color, pe.x, pe.y
+            FROM penalizacion AS pe
+            JOIN parcial AS pa ON pa.id_parcial = pe.id_parcial
+            JOIN bola AS b ON b.id_bola = pe.id_bola
+            WHERE :id_partido IS NULL OR pa.id_partido = :id_partido
+            ORDER BY pa.id_partido, pa.num_parcial, pe.id_penalizacion
+            """,
+            {"id_partido": id_partido},
+        ).fetchall()
