@@ -4,6 +4,7 @@ import sqlite3
 
 from boccia.config import PATH_DB
 from boccia.db.conexion import conectar
+from boccia.codigos import EXTREMIDAD, LLEGADA, POSICION_BOX, a_codigo
 
 
 def listar_equipos(ruta=PATH_DB) -> list[sqlite3.Row]:
@@ -273,3 +274,108 @@ def crear_partido(
             """,
             (id_equipo_rojo, id_equipo_azul, nombre),
         )
+        
+#Parciales, lanzamientos y penalizaciones
+#La pista trabaja en metros y la base de datos en centímetros enteros.
+
+
+def a_cm(metros: float | None) -> int | None:
+    """Metros -> centímetros enteros (None se queda en None)."""
+    return None if metros is None else round(metros * 100)
+
+
+def a_metros(cm: int | None) -> float | None:
+    """Centímetros -> metros (None se queda en None)."""
+    return None if cm is None else cm / 100
+
+
+def crear_parcial(id_partido: int, num_parcial: int, ruta=PATH_DB) -> int:
+    """Crea el parcial y devuelve su id_parcial."""
+    with conectar(ruta) as con:
+        existe = con.execute(
+            "SELECT 1 FROM parcial WHERE id_partido = ? AND num_parcial = ?",
+            (id_partido, num_parcial),
+        ).fetchone()
+        if existe:
+            raise ValueError(f"El parcial {num_parcial} de este partido ya está guardado.")
+        cursor = con.execute(
+            "INSERT INTO parcial (id_partido, num_parcial) VALUES (?, ?)",
+            (id_partido, num_parcial),
+        )
+        return cursor.lastrowid
+
+
+def guardar_lanzamiento(
+    id_parcial: int,
+    id_jugador: int,
+    id_bola: str,
+    foto: list[dict],
+    box: int | None = None,
+    posicion_box: str | None = None,
+    extremidad: str | None = None,
+    llegada: str | None = None,
+    retirada: bool = False,
+    ruta=PATH_DB,
+) -> int:
+    """Guarda un lanzamiento y la foto de la pista justo después. Devuelve su id_observacion.
+
+    ``foto`` son TODAS las bolas lanzadas hasta ahora (incluida ``id_bola``), con el
+    formato de la pista: {"id": "R2", "x": 2.35, "y": 4.1, "fuera": False, "encima": False},
+    x e y en metros. ``posicion_box``, ``extremidad`` y ``llegada`` van en texto
+    (los de codigos.py) y se guardan como número.
+    Se guarda todo o nada: si una bola falla, no se guarda el lanzamiento.
+    """
+    if id_bola not in {b["id"] for b in foto}:
+        raise ValueError(f"La bola lanzada ({id_bola}) no está en la foto.")
+
+    with conectar(ruta) as con:
+        cursor = con.execute(
+            """
+            INSERT INTO observacion
+                (id_parcial, id_jugador, id_bola, box, posicion_box, extremidad, llegada, retirada)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                id_parcial, id_jugador, id_bola, box,
+                a_codigo(POSICION_BOX, posicion_box),
+                a_codigo(EXTREMIDAD, extremidad),
+                a_codigo(LLEGADA, llegada),
+                int(retirada),
+            ),
+        )
+        id_observacion = cursor.lastrowid
+
+        filas = []
+        for b in foto:
+            fuera = b.get("fuera") or b.get("x") is None or b.get("y") is None
+            filas.append((
+                id_observacion, b["id"],
+                None if fuera else a_cm(b["x"]),
+                None if fuera else a_cm(b["y"]),
+                0 if fuera else int(bool(b.get("encima"))),
+            ))
+        con.executemany(
+            "INSERT INTO posicion (id_observacion, id_bola, x, y, elevacion) VALUES (?, ?, ?, ?, ?)",
+            filas,
+        )
+        return id_observacion
+
+
+def guardar_penalizacion(
+    id_parcial: int,
+    id_jugador: int,
+    id_bola: str,
+    x: float | None,
+    y: float | None,
+    ruta=PATH_DB,
+) -> int:
+    """Guarda una bola de penalización (x e y en metros; None = fuera). Devuelve su id."""
+    with conectar(ruta) as con:
+        cursor = con.execute(
+            """
+            INSERT INTO penalizacion (id_parcial, id_jugador, id_bola, x, y)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (id_parcial, id_jugador, id_bola, a_cm(x), a_cm(y)),
+        )
+        return cursor.lastrowid
