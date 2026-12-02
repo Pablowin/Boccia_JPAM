@@ -41,10 +41,15 @@ CREATE TABLE IF NOT EXISTS observacion (
     id_jugador     INTEGER NOT NULL REFERENCES jugador (id_jugador),
     id_bola        TEXT NOT NULL REFERENCES bola (id_bola),
     box            INTEGER CHECK (box BETWEEN 1 AND 6),
-    posicion_box   TEXT,
-    extremidad     TEXT,
-    UNIQUE (id_parcial, id_bola)    -- cada bola se lanza una vez por parcial
+    posicion_box   INTEGER CHECK (posicion_box BETWEEN 1 AND 3),
+    extremidad     INTEGER CHECK (extremidad BETWEEN 1 AND 7),
+    llegada        INTEGER CHECK (llegada BETWEEN 1 AND 3),
+    retirada       INTEGER NOT NULL DEFAULT 0 CHECK (retirada IN (0, 1))
 );
+
+-- Cada bola se lanza una vez por parcial, salvo la blanca, que puede relanzarse (10.5.2).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_observacion_bola 
+    ON observacion (id_parcial, id_bola) WHERE id_bola <> 'B';
 
 -- Foto de la pista tras el lanzamiento: una fila por cada bola lanzada hasta entonces.
 -- Coordenadas del centro de la bola en CENTÍMETROS enteros. Origen: esquina izquierda
@@ -54,7 +59,22 @@ CREATE TABLE IF NOT EXISTS posicion (
     id_bola        TEXT NOT NULL REFERENCES bola (id_bola),
     x              INTEGER CHECK (x IS NULL OR (typeof(x) = 'integer' AND x BETWEEN 0 AND 600)),
     y              INTEGER CHECK (y IS NULL OR (typeof(y) = 'integer' AND y BETWEEN 0 AND 1000)),
+    elevacion      INTEGER NOT NULL DEFAULT 0 CHECK (elevacion IN (0, 1)),
     PRIMARY KEY (id_observacion, id_bola),
+    CHECK ((x IS NULL) = (y IS NULL))
+);
+
+-- Lanzamiento de penalización (reglamento 16.2): se lanza al FINAL del parcial, con la
+-- pista vacía, hacia el cuadro diana de 35 x 35 cm centrado en la cruz (300, 500).
+-- id_jugador = quien lanza (el beneficiado). Puede repetir cualquiera de sus 6 bolas.
+-- El punto no se guarda: se calcula con x e y. x e y vacías = bola fuera.
+CREATE TABLE IF NOT EXISTS penalizacion (
+    id_penalizacion INTEGER PRIMARY KEY,
+    id_parcial      INTEGER NOT NULL REFERENCES parcial (id_parcial) ON DELETE CASCADE,
+    id_jugador      INTEGER NOT NULL REFERENCES jugador (id_jugador),
+    id_bola         TEXT NOT NULL REFERENCES bola (id_bola) CHECK (id_bola <> 'B'),
+    x               INTEGER CHECK (x IS NULL OR (typeof(x) = 'integer' AND x BETWEEN 0 AND 600)),
+    y               INTEGER CHECK (y IS NULL OR (typeof(y) = 'integer' AND y BETWEEN 0 AND 1000)),
     CHECK ((x IS NULL) = (y IS NULL))
 );
 

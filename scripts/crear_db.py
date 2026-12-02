@@ -18,3 +18,4 @@ with conectar() as con:
 print(f"Base de datos lista: {PATH_DB}")
 print(f"Tablas ({len(tablas)}): {', '.join(tablas)}")
 print(f"Bolas: {bolas}")
+
