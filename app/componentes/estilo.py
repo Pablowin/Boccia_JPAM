@@ -259,7 +259,8 @@ def _pendientes(n: int) -> str:
 
 def marcador(*, totales: dict, provisional: dict, restantes: dict, parcial: int, n_parciales: int,
              lanzamiento: int, resultados: list[dict], terminado: bool, bolas: dict | None = None,
-             pendientes: dict | None = None, fase_pen: bool = False) -> str:
+             pendientes: dict | None = None, fase_pen: bool = False,
+             nombre_rojo: str | None = None, nombre_azul: str | None = None) -> str:
     """Marcador del partido: total por lado, puntos provisionales del parcial y bolas que quedan.
 
     ``pendientes``: bolas de penalización que le quedan a cada lado (se lanzan al final del parcial).
@@ -284,7 +285,7 @@ def marcador(*, totales: dict, provisional: dict, restantes: dict, parcial: int,
     return f"""
     <div class="bx-score">
       <div class="bx-side bx-side-R">
-        <div class="bx-side-k">ROJO</div><div class="bx-side-n">Lado rojo</div>
+        <div class="bx-side-k">{escape(nombre_rojo or "ROJO")}</div><div class="bx-side-n">Lado rojo</div>
         <div class="bx-total">{totales["R"]}</div><div class="bx-prov">{_puntos(provisional["R"])}</div>
         <div class="bx-dots">{_bolitas(restantes["R"], bolas["R"])}</div>{_pendientes(pendientes["R"])}
       </div>
@@ -293,7 +294,7 @@ def marcador(*, totales: dict, provisional: dict, restantes: dict, parcial: int,
         <div class="bx-mid-s">{centro_s}</div><div class="bx-ends">{"".join(ends)}</div>
       </div>
       <div class="bx-side bx-side-A">
-        <div class="bx-side-k">AZUL</div><div class="bx-side-n">Lado azul</div>
+        <div class="bx-side-k">{escape(nombre_azul or "AZUL")}</div><div class="bx-side-n">Lado azul</div>
         <div class="bx-total">{totales["A"]}</div><div class="bx-prov">{_puntos(provisional["A"])}</div>
         <div class="bx-dots">{_bolitas(restantes["A"], bolas["A"])}</div>{_pendientes(pendientes["A"])}
       </div>
@@ -311,7 +312,8 @@ def _paso(analisis: dict) -> str:
 def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[str], puntos: dict,
                         box_blanca: int | None, completo: bool, terminado: bool, totales: dict,
                         analisis: dict | None = None, n_lanz: int = 13, n_pendientes: int = 0,
-                        blanca_a_cruz: bool = False) -> str:
+                        blanca_a_cruz: bool = False, jugador: str | None = None,
+                        nombre_rojo: str | None = None, nombre_azul: str | None = None) -> str:
     """Contenido de la tarjeta «Lanzamiento actual» (los botones los pone la página)."""
     from componentes.pista import fmt_angulo
     analisis = analisis or {}
@@ -320,7 +322,8 @@ def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[st
     if terminado:
         r, a = totales["R"], totales["A"]
         lado = "R" if r > a else "A" if a > r else "E"
-        titulo = {"R": "Ganador: ROJO", "A": "Ganador: AZUL", "E": "EMPATE"}[lado]
+        ganador = {"R": nombre_rojo or "ROJO", "A": nombre_azul or "AZUL"}.get(lado)
+        titulo = f"Ganador: {escape(ganador)}" if ganador else "EMPATE"
         return (f'<div class="bx-ganador bx-ganador-{lado}"><div class="bx-ganador-k">Partido terminado</div>'
                 f'<div class="bx-ganador-t">{titulo}</div>'
                 f'<div class="bx-ganador-m">{r} – {a}</div></div>')
@@ -360,6 +363,7 @@ def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[st
         {badge}
       </div>
       <div class="bx-facts">
+        <div><span>Jugador</span><b>{escape(jugador or "—")}</b></div>
         <div><span>Box</span><b>{box}</b></div>
         <div><span>Zona</span><b>{escape(bola.get("zona") or "—")}</b></div>
         <div><span>Posición</span><b>{posicion}</b></div>
@@ -479,6 +483,7 @@ def tabla_secuencia(historial: list[dict], penalizaciones: list[dict] = (), tiro
           <tr>
             <td class="n">{h["orden"]}</td>
             <td><div class="bx-celda-bola">{chip_bola(b["id"], b["color"])}{escape(b["id"])}</div></td>
+            <td>{escape(h.get("nombre_jugador") or "—")}</td>
             <td>{box_html}</td>
             <td>{escape(b.get("zona") or "—")}</td>
             <td>{fmt(b.get("dist"), " m")}</td>
@@ -490,7 +495,7 @@ def tabla_secuencia(historial: list[dict], penalizaciones: list[dict] = (), tiro
           </tr>""")
     return cab + pen + f"""
       <table class="bx-tabla">
-        <thead><tr><th>#</th><th>Bola</th><th>Box</th><th>Zona</th><th>A la blanca</th><th>Ángulo</th>
+        <thead><tr><th>#</th><th>Bola</th><th>Jugador</th><th>Box</th><th>Zona</th><th>A la blanca</th><th>Ángulo</th>
           <th>Paso</th><th>Tipo</th><th>Marcador</th><th>Desplaza</th></tr></thead>
         <tbody>{"".join(filas)}</tbody>
       </table>"""
