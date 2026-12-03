@@ -57,54 +57,41 @@ def inicializar_base_datos() -> None:
     crear_tablas()
 
 
-BOLAS_POR_COLOR = 6
-
-
-def _es_extra(id_bola: str) -> bool:
-    """R7, A8...: bolas extra que da la pista por una penalización."""
-    return id_bola != "B" and int(id_bola[1:]) > BOLAS_POR_COLOR
-
-
 def guardar_parcial_pista(
     id_partido: int,
     num_parcial: int,
     historial: list[dict],
     penalizaciones: list[dict],
+    tiros_penalizacion: list[dict],
     jugador_por_box: dict[int, int],
 ) -> int:
     """Pasa el historial de la pista al formato de la base de datos y guarda el parcial.
 
     - Cada lanzamiento va a observacion y su foto a posicion.
-    - Las bolas extra (R7, A8...) van a la tabla penalizacion como una de las 6
-      bolas de ese color (R7 -> R1, R8 -> R2...) y no salen en las fotos.
-    - Las bolas retiradas por una penalización se guardan con retirada = 1.
+    - Las bolas retiradas por una infracción (reglamento 16.1) se guardan con retirada = 1.
+    - Cada bola de penalización (16.2: al final del parcial, con la pista vacía, al
+      cuadro diana) va a la tabla penalizacion con el jugador del box que la lanzó.
     """
-    retiradas = {p["bola"] for p in penalizaciones if p.get("bola")}
-    lanzamientos, extra = [], []
-    for h in historial:
-        bola = h["bola"]
-        id_jugador = jugador_por_box.get(bola.get("box"))
+    def jugador(box: int | None) -> int:
+        id_jugador = jugador_por_box.get(box)
         if id_jugador is None:
-            raise ValueError(f"No hay ningún jugador asignado al box {bola.get('box')}.")
+            raise ValueError(f"No hay ningún jugador asignado al box {box}.")
+        return id_jugador
 
-        if _es_extra(bola["id"]):
-            numero = (int(bola["id"][1:]) - 1) % BOLAS_POR_COLOR + 1
-            fuera = bola.get("fuera") or bola.get("x") is None
-            extra.append({
-                "id_jugador": id_jugador,
-                "id_bola": f"{bola['color']}{numero}",
-                "x": None if fuera else bola["x"],
-                "y": None if fuera else bola["y"],
-            })
-            continue
-
-        lanzamientos.append({
-            "id_jugador": id_jugador,
-            "id_bola": bola["id"],
-            "foto": [b for b in h["foto"] if not _es_extra(b["id"])],
-            "box": bola.get("box"),
-            "posicion_box": h.get("pos_box"),
-            "llegada": h.get("tipo"),
-            "retirada": bola["id"] in retiradas,
-        })
-    return guardar_parcial(id_partido, num_parcial, lanzamientos, extra)
+    retiradas = {p["bola"] for p in penalizaciones if p.get("bola") and p.get("fase", "juego") == "juego"}
+    lanzamientos = [{
+        "id_jugador": jugador(h["bola"].get("box")),
+        "id_bola": h["bola"]["id"],
+        "foto": h["foto"],
+        "box": h["bola"].get("box"),
+        "posicion_box": h.get("pos_box"),
+        "llegada": h.get("tipo"),
+        "retirada": h["bola"]["id"] in retiradas,
+    } for h in historial]
+    tiros = [{
+        "id_jugador": jugador(t.get("box")),
+        "id_bola": t["bola"],
+        "x": None if t.get("fuera") else t["x"],
+        "y": None if t.get("fuera") else t["y"],
+    } for t in tiros_penalizacion]
+    return guardar_parcial(id_partido, num_parcial, lanzamientos, tiros)

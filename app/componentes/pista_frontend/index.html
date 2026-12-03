@@ -70,6 +70,10 @@
   .insignia-encima text { fill: #1b1b1b; font-size: 14px; font-weight: 800; }
   .pildora-libre { fill: rgba(14, 122, 62, 0.95); }
   .pildora-obstruido { fill: rgba(185, 28, 28, 0.95); }
+  .pildora-cruz { fill: rgba(138, 90, 0, 0.95); }
+  .diana-pen { fill: rgba(245, 183, 0, 0.28); stroke: #F5B700; stroke-width: 3; }
+  .halo-diana { fill: none; stroke: #F5B700; stroke-width: 4; }
+  .rotulo-pen { font-size: 26px; font-weight: 800; fill: #8A5A00; }
 </style>
 </head>
 <body>
@@ -141,6 +145,8 @@ const CRUZ = { x: 3, y: 5 };                         // 5 m desde la línea de f
 const LADO_DIANA = 0.35;                             // cuadro diana de 35 x 35 cm
 const V = [{ x: 0, y: 3 }, { x: 3, y: 1.5 }, { x: 6, y: 3 }];
 const MEDIO_PASO = 0.10;                             // m; igual que MEDIO_PASO en pista.py
+const RADIO_REAL = 0.0425;                           // m; bola reglamentaria (RADIO_BOLA en pista.py)
+const R_PEN = 9;                                     // radio dibujado (cm) en la fase de penalizaciones
 const NOMBRE = { B: "blanca", R: "roja", A: "azul" };
 
 const X = (m) => m * CM;
@@ -152,6 +158,7 @@ const Y = (m) => (LARGO - m) * CM;
 const estado = {
   version: null, base: [], bolas: [], lanzada: null,
   boxes: [], siguientes: {}, orden: 1, alto: 1250, rejilla: true, pos: "Medio", posBoxes: {},
+  modo: "juego",       // "juego" o "penalizacion" (pista vacía, tiro al cuadro diana; reglamento 16.2)
 };
 const ui = { sel: null, drag: null };
 let clavePista = "";
@@ -171,6 +178,32 @@ const enBoxes = (p) => p.x >= 0 && p.x <= ANCHO && p.y < 0 && p.y >= -FONDO_BOX;
 const enFuera = (p) => p.x >= 0 && p.x <= ANCHO && p.y >= FUERA.y0 && p.y <= FUERA.y1;
 const blancaPendiente = () => estado.boxes.some((b) => b.blanca) && !estado.bolas.some((b) => b.id === "B");
 const puedeLanzar = () => !estado.lanzada && (blancaPendiente() || estado.boxes.some((b) => b.restantes > 0));
+const modoPen = () => estado.modo === "penalizacion";
+
+/** Zona no válida para la blanca: entre la línea de lanzamiento y la V. Igual que en_zona_no_valida en pista.py. */
+const enZonaNoValida = (p) => p.y < 3 - 0.5 * Math.min(p.x, ANCHO - p.x);
+
+/** Reglamento 10.11: la blanca sacada del campo va a la cruz o, si está ocupada, lo más cerca
+ *  posible delante de ella (hacia la línea de lanzamiento). Igual que punto_cruz en pista.py. */
+function puntoCruz(lista) {
+  const ocupado = (y) => lista.some((o) => o.id !== "B" && !o.fuera && o.x != null &&
+    Math.hypot(o.x - CRUZ.x, o.y - y) < 2 * RADIO_REAL);
+  let y = CRUZ.y;
+  while (y > 0 && ocupado(y)) y = r2(y - 0.01);
+  return { x: CRUZ.x, y };
+}
+
+/** ¿Mover la blanca a q la deja fuera de juego? Solo si ya estaba en juego y no es su propio lanzamiento. */
+function blancaACruz(id, q) {
+  if (id !== "B" || estado.lanzada === "B" || modoPen()) return false;
+  const antes = estado.base.find((b) => b.id === "B");
+  if (!antes || antes.fuera) return false;
+  return !dentroCampo(q) || enZonaNoValida(q);
+}
+
+/** Bola de penalización dentro del cuadro diana sin tocar sus líneas. Igual que en_cuadro_diana en pista.py. */
+const enCuadroDiana = (p) => !!p && p.x != null &&
+  Math.abs(p.x - CRUZ.x) < LADO_DIANA / 2 - RADIO_REAL && Math.abs(p.y - CRUZ.y) < LADO_DIANA / 2 - RADIO_REAL;
 
 /** (x, y) en metros -> código de zona, p. ej. (1.25, 3.5) -> "2I34". */
 function zona(x, y) {
@@ -198,6 +231,7 @@ function visibles() {
   const d = ui.drag && ui.drag.movida ? ui.drag : null;
   const lista = estado.bolas.map((b) => {
     if (!d || d.id !== b.id) return b;
+    if (blancaACruz(b.id, d.p)) return { ...b, ...puntoCruz(estado.bolas), fuera: false };
     return dentroCampo(d.p) ? { ...b, x: d.p.x, y: d.p.y, fuera: false } : { ...b, fuera: true };
   });
   if (d && d.origen === "box" && dentroCampo(d.p)) {
@@ -333,6 +367,7 @@ function comunicar() {
       id: b.id, color: b.color, box: b.box ?? null, x: b.x, y: b.y, fuera: b.fuera,
       zona: b.fuera ? "F" : zona(b.x, b.y), dist: dist == null ? null : r2(dist),
       penalizada: !!b.penalizada, encima: !!b.encima, encima_de: b.encima ? encimaDe(b, estado.bolas) : null,
+      recolocada: !!b.recolocada,
     };
   });
   enviar("streamlit:setComponentValue", {
@@ -349,6 +384,7 @@ function recibir(a) {
   estado.rejilla = a.rejilla !== false;
   estado.pos = POS_Y[a.pos] != null ? a.pos : "Medio";
   estado.posBoxes = a.pos_boxes || {};
+  estado.modo = a.modo === "penalizacion" ? "penalizacion" : "juego";
   if (a.alto) estado.alto = a.alto;
   // Solo se reinicia el estado local cuando Python cambia la versión
   // (Siguiente, Cancelar, Reiniciar). El resto de reruns no pisan el arrastre.
@@ -359,7 +395,7 @@ function recibir(a) {
     ui.sel = null;
     ui.drag = null;
   }
-  const clave = JSON.stringify([estado.rejilla, estado.boxes.map((b) => [b.color, b.diana])]);
+  const clave = JSON.stringify([estado.rejilla, estado.modo, estado.boxes.map((b) => [b.color, b.diana])]);
   if (clave !== clavePista) { clavePista = clave; dibujarPista(); }
   dibujar();
 }
@@ -412,6 +448,10 @@ function dibujarPista() {
   p.push(`<line class="linea-lanzamiento" x1="0" y1="${Y(0)}" x2="${X(ANCHO)}" y2="${Y(0)}"/>`);
   p.push(`<polyline class="linea-v" points="${ptsV}"/>`);
   const c = CRUZ, brazo = 10, ld = LADO_DIANA * CM;
+  if (modoPen()) {     // fase de penalizaciones: se resalta el cuadro diana
+    p.push(`<rect class="diana-pen" x="${X(c.x) - ld / 2}" y="${Y(c.y) - ld / 2}" width="${ld}" height="${ld}"/>`);
+    p.push(`<text class="rotulo-pen" x="${X(c.x)}" y="${Y(c.y) - ld / 2 - 26}">Cuadro diana</text>`);
+  }
   p.push(`<rect class="linea-fina" x="${X(c.x) - ld / 2}" y="${Y(c.y) - ld / 2}" width="${ld}" height="${ld}"/>`);
   p.push(`<path class="linea-fina" d="M${X(c.x) - brazo} ${Y(c.y)} H${X(c.x) + brazo} M${X(c.x)} ${Y(c.y) - brazo} V${Y(c.y) + brazo}"/>`);
 
@@ -430,7 +470,7 @@ function dibujarPista() {
 }
 
 // ── Bolas (parte dinámica) ─────────────────────────────────────────────────
-function bola(b, cx, cy, { origen, arrastrable = false, box = null, slot = null, numero = true } = {}) {
+function bola(b, cx, cy, { origen, arrastrable = false, box = null, slot = null, numero = true, radio = R_BOLA } = {}) {
   const clases = ["bola"];
   if (origen === "mano") clases.push("en-mano");
   if (arrastrable) clases.push("arrastrable");
@@ -438,7 +478,7 @@ function bola(b, cx, cy, { origen, arrastrable = false, box = null, slot = null,
   const datos = arrastrable
     ? `data-bola="${b.id}" data-color="${b.color}" data-origen="${origen}" data-box="${box ?? ""}" data-slot="${slot ?? ""}"`
     : "";
-  const r = R_BOLA;
+  const r = radio;
   const anillos = [];
   if (b.id === estado.lanzada && origen !== "box") anillos.push(`<circle class="anillo-actual" r="${r + 7}"/>`);
   const s = ui.sel;
@@ -500,6 +540,8 @@ function bolasEnBoxes(d) {
   return p;
 }
 
+const textoDiana = (p) => (enCuadroDiana(p) ? "Dentro del cuadro diana · +1" : "Fuera del cuadro diana");
+
 function pildora(q, texto, cls = "pildora") {
   const w = texto.length * 11 + 26;
   return `<g transform="translate(${X(q.x).toFixed(1)} ${(Y(q.y) - R_BOLA - 30).toFixed(1)})" pointer-events="none">` +
@@ -530,6 +572,9 @@ function dibujar() {
   // Halo en las bolas que puntúan ahora mismo.
   for (const b of vis) {
     if (pts.ids.includes(b.id)) p.push(`<circle fill="url(#halo${b.color})" cx="${X(b.x)}" cy="${Y(b.y)}" r="${R_BOLA + 17}"/>`);
+    if (modoPen() && !b.fuera && enCuadroDiana(b)) {
+      p.push(`<circle class="halo-diana" cx="${X(b.x)}" cy="${Y(b.y)}" r="${R_PEN + 8}"/>`);
+    }
   }
 
   // Posición anterior de las bolas desplazadas en este lanzamiento.
@@ -556,7 +601,8 @@ function dibujar() {
   // Bolas en el campo (la blanca primero, debajo).
   const enCampo = vis.filter((b) => !b.fuera && !(d && d.id === b.id))
     .sort((a, b) => (a.id === "B" ? -1 : b.id === "B" ? 1 : 0) || (!!a.encima - !!b.encima));   // blanca debajo, bolas «encima» arriba
-  for (const b of enCampo) p.push(bola(b, X(b.x), Y(b.y), { origen: "campo", arrastrable: true }));
+  const radioCampo = modoPen() ? R_PEN : R_BOLA;
+  for (const b of enCampo) p.push(bola(b, X(b.x), Y(b.y), { origen: "campo", arrastrable: true, radio: radioCampo }));
 
   // Bolas que tapan el paso (según la foto antes del tiro).
   if (tiro) {
@@ -579,16 +625,25 @@ function dibujar() {
 
   // Bola que se está arrastrando, encima de todo.
   if (d) {
-    p.push(bola({ id: d.id, color: d.color }, X(d.p.x), Y(d.p.y), { origen: "mano" }));
-    let texto = enBoxes(d.p) && d.origen === "box" ? "Soltar: cancelar" : "Fuera";
-    if (dentroCampo(d.p)) {
+    const radioMano = modoPen() && dentroCampo(d.p) ? R_PEN : R_BOLA;
+    p.push(bola({ id: d.id, color: d.color }, X(d.p.x), Y(d.p.y), { origen: "mano", radio: radioMano }));
+    let texto = enBoxes(d.p) && d.origen === "box" ? "Soltar: cancelar" : "Fuera", cls = "pildora";
+    if (blancaACruz(d.id, d.p)) {
+      texto = "Blanca a la cruz (10.11)";
+      cls = "pildora-cruz";
+    } else if (dentroCampo(d.p) && modoPen()) {
+      texto = textoDiana(d.p);
+    } else if (dentroCampo(d.p)) {
       const dist = distanciaBlanca(vis, foco);
       texto = zona(d.p.x, d.p.y) + (dist == null ? "" : ` · ${fmt(dist)} m`);
     }
-    p.push(pildora(d.p, texto));
+    p.push(pildora(d.p, texto, cls));
   } else if (foco && blanca && foco.id !== "B") {
     p.push(pildora(foco, `${fmt(distanciaBlanca(vis, foco))} m`));
+  } else if (foco && modoPen()) {
+    p.push(pildora(foco, textoDiana(foco)));
   }
+  if (!d && blanca && blanca.recolocada) p.push(pildora(blanca, "Blanca a la cruz (10.11)", "pildora-cruz"));
   if (tiro) p.push(pildoraTiro(tiro));
 
   gDin.innerHTML = p.join("");
@@ -629,10 +684,15 @@ function colocar(id, color, q, box) {
     estado.bolas.push(b);
     estado.lanzada = id;
   }
-  const dentro = dentroCampo(q);
-  b.fuera = !dentro;
-  b.x = dentro ? r2(q.x) : null;
-  b.y = dentro ? r2(q.y) : null;
+  if (blancaACruz(id, q)) {       // reglamento 10.11: la blanca sacada del campo va a la cruz
+    Object.assign(b, puntoCruz(estado.bolas), { fuera: false, recolocada: true });
+  } else {
+    const dentro = dentroCampo(q);
+    b.fuera = !dentro;
+    b.x = dentro ? r2(q.x) : null;
+    b.y = dentro ? r2(q.y) : null;
+    if (id === "B") b.recolocada = false;
+  }
   ui.sel = null;
   dibujar();
   comunicar();

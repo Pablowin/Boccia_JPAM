@@ -128,9 +128,8 @@ CSS = """
 
 /* ── Botones ── */
 .st-key-tarjeta_actual button { font-weight: 700; min-height: 2.9rem; border-radius: 12px; }
-.st-key-btn_sig_parcial button { min-height: 4.4rem; font-size: 1.35rem; border-radius: 16px;
-  box-shadow: 0 8px 20px rgba(15,39,66,.22); }
-.st-key-btn_sig_parcial button[kind="secondary"] { box-shadow: none; }
+.st-key-btn_penalizaciones button { min-height: 3.1rem; font-size: 1.05rem; }
+.st-key-pop_sig_parcial button { min-height: 3.1rem; font-weight: 700; border-radius: 12px; }
 .st-key-btn_terminar button { min-height: 3.1rem; font-weight: 700; border-radius: 12px; border: 2px solid #0F2742; color: #0F2742; }
 .st-key-btn_terminar button:hover:not(:disabled) { background: #0F2742; color: #fff; }
 .bx-paso-si { color: #0E7A3E; }
@@ -138,12 +137,87 @@ CSS = """
 .bx-chip-pen { background: #FDE2E2; color: #9B1C1C; }
 .bx-pens { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .bx-facts { grid-template-columns: repeat(3, 1fr); }
+.bx-sin-partido { margin: 30px auto 18px; max-width: 720px; padding: 42px 40px 34px; text-align: center; border-radius: 24px;
+  background: #fff; border: 1px solid var(--bx-borde); box-shadow: 0 10px 30px rgba(16,24,40,.08); }
+.bx-sin-bolas { display: flex; justify-content: center; gap: 10px; margin-bottom: 18px; }
+.bx-sin-t { font-size: 1.7rem; font-weight: 800; color: var(--bx-texto); }
+.bx-sin-p { margin-top: 10px; font-size: 1.08rem; line-height: 1.55; color: var(--bx-suave); }
+.st-key-sin_partido_cta a { min-height: 3.4rem; border-radius: 14px; justify-content: center; background: var(--bx-oro);
+  border: 0; box-shadow: 0 8px 18px rgba(245,183,0,.35); }
+.st-key-sin_partido_cta a p { font-size: 1.12rem; font-weight: 800; color: #1b1b1b; }
 </style>
 """
 
+# Estilo solo de la página de inicio.
+CSS_INICIO = """
+<style>
+/* ── Botones de la portada ── */
+.st-key-inicio_cta { margin-top: 6px; }
+.st-key-inicio_cta a { min-height: 3.6rem; border-radius: 14px; font-size: 1.15rem; font-weight: 700;
+  justify-content: center; border: 2px solid #0F1E33; background: #fff; }
+.st-key-inicio_cta a p { font-size: 1.15rem; font-weight: 700; }
+.st-key-cta_principal a { background: var(--bx-oro); border-color: var(--bx-oro); color: #1b1b1b; box-shadow: 0 8px 18px rgba(245,183,0,.35); }
+.st-key-cta_principal a:hover { background: #FFC41F; }
+
+/* ── Contadores ── */
+.bx-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 8px 0 4px; }
+.bx-stat { padding: 20px 22px; border-radius: 18px; background: #fff; border: 1px solid var(--bx-borde);
+  box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 6px 18px rgba(16,24,40,.05); }
+.bx-stat-n { font-size: 2.5rem; font-weight: 800; line-height: 1; color: var(--bx-texto); font-variant-numeric: tabular-nums; }
+.bx-stat-k { margin-top: 8px; font-size: .8rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--bx-suave); }
+.bx-stat-vivo .bx-stat-n { font-size: 1.35rem; line-height: 1.25; color: #0E7A3E; }
+@media (max-width: 1100px) { .bx-stats { grid-template-columns: repeat(2, 1fr); } }
+
+/* ── Secciones y tarjetas ── */
+.bx-seccion { display: flex; align-items: baseline; gap: 14px; margin: 26px 0 2px; }
+.bx-seccion h2 { margin: 0; padding: 0; font-size: 1.75rem; font-weight: 800; color: var(--bx-texto); }
+.bx-seccion p { margin: 0; font-size: 1.05rem; color: var(--bx-suave); }
+[class*="st-key-tarjeta_ini_"] { height: 100%; padding: 26px 26px 20px; border-radius: 22px; background: #fff;
+  border: 1px solid var(--bx-borde); box-shadow: 0 1px 2px rgba(16,24,40,.04), 0 8px 22px rgba(16,24,40,.06);
+  transition: transform .15s ease, box-shadow .15s ease; }
+[class*="st-key-tarjeta_ini_"]:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(16,24,40,.12); }
+.bx-card-ico { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 16px; font-size: 1.9rem; }
+.bx-card-ico.c1 { background: #EEF3FF; } .bx-card-ico.c2 { background: #FFF4D6; } .bx-card-ico.c3 { background: #FDE8E8; }
+.bx-card-ico.c4 { background: #E8F6EE; } .bx-card-ico.c5 { background: #F1ECFB; }
+.bx-card-tit { margin-top: 16px; font-size: 1.4rem; font-weight: 800; color: var(--bx-texto); }
+.bx-card-txt { margin-top: 6px; font-size: 1.02rem; line-height: 1.5; color: var(--bx-suave); min-height: 3.1em; }
+[class*="st-key-tarjeta_ini_"] a { min-height: 3rem; margin-top: 6px; border-radius: 12px; justify-content: center;
+  background: #0F1E33; color: #fff !important; }
+[class*="st-key-tarjeta_ini_"] a p { color: #fff; font-size: 1.05rem; font-weight: 700; }
+[class*="st-key-tarjeta_ini_"] a:hover { background: #1B3254; }
+[class*="st-key-tarjeta_ini_"] a[disabled] { background: #E8ECF2; cursor: not-allowed; }
+[class*="st-key-tarjeta_ini_"] a[disabled] p { color: #64748B; }
+
+</style>
+"""
 
 def aplicar_estilo() -> None:
     st.html(CSS)
+
+
+def estilo_inicio() -> None:
+    st.html(CSS_INICIO)
+
+
+def contadores(datos: list[tuple[str, str]], en_curso: str | None = None) -> str:
+    """Fila de contadores: [(valor, etiqueta), ...] y, si hay, el partido en curso."""
+    tiles = [f'<div class="bx-stat"><div class="bx-stat-n">{escape(v)}</div><div class="bx-stat-k">{escape(k)}</div></div>'
+             for v, k in datos]
+    vivo = escape(en_curso) if en_curso else "Ninguno"
+    tiles.append(f'<div class="bx-stat bx-stat-vivo"><div class="bx-stat-n">{vivo}</div>'
+                 f'<div class="bx-stat-k">Partido en curso</div></div>')
+    return f'<div class="bx-stats">{"".join(tiles)}</div>'
+
+
+def titulo_seccion(titulo: str, texto: str = "") -> str:
+    sub = f"<p>{escape(texto)}</p>" if texto else ""
+    return f'<div class="bx-seccion"><h2>{escape(titulo)}</h2>{sub}</div>'
+
+
+def cuerpo_tarjeta(icono: str, titulo: str, texto: str, tono: int) -> str:
+    """Icono, título y descripción de una tarjeta de la portada (el enlace lo pone la página)."""
+    return (f'<div class="bx-card-ico c{tono}">{icono}</div>'
+            f'<div class="bx-card-tit">{escape(titulo)}</div><div class="bx-card-txt">{escape(texto)}</div>')
 
 
 def fmt(v: float | None, sufijo: str = "") -> str:
@@ -177,9 +251,20 @@ def _bolitas(restantes: int, total: int = 6) -> str:
     return "".join('<i></i>' if i < restantes else '<i class="v"></i>' for i in range(total))
 
 
+def _pendientes(n: int) -> str:
+    if not n:
+        return ""
+    return f'<div class="bx-prov">⚑ {n} bola{"s" if n > 1 else ""} de penalización</div>'
+
+
 def marcador(*, totales: dict, provisional: dict, restantes: dict, parcial: int, n_parciales: int,
-             lanzamiento: int, resultados: list[dict], terminado: bool, bolas: dict | None = None) -> str:
-    """Marcador del partido: total por lado, puntos provisionales del parcial y bolas que quedan."""
+             lanzamiento: int, resultados: list[dict], terminado: bool, bolas: dict | None = None,
+             pendientes: dict | None = None, fase_pen: bool = False) -> str:
+    """Marcador del partido: total por lado, puntos provisionales del parcial y bolas que quedan.
+
+    ``pendientes``: bolas de penalización que le quedan a cada lado (se lanzan al final del parcial).
+    """
+    pendientes = pendientes or {"R": 0, "A": 0}
     ends = []
     for i in range(1, n_parciales + 1):
         hecho = next((r for r in resultados if r["parcial"] == i), None)
@@ -190,13 +275,18 @@ def marcador(*, totales: dict, provisional: dict, restantes: dict, parcial: int,
     centro_n = "FIN" if terminado else f"{parcial}<span>/{n_parciales}</span>"
     bolas = bolas or {"R": 6, "A": 6}
     n_lanz = 1 + bolas["R"] + bolas["A"]
-    centro_s = "Partido terminado" if terminado else f"Lanzamiento {min(lanzamiento, n_lanz)} de {n_lanz}"
+    if terminado:
+        centro_s = "Partido terminado"
+    elif fase_pen:
+        centro_s = "Bolas de penalización"
+    else:
+        centro_s = f"Lanzamiento {min(lanzamiento, n_lanz)} de {n_lanz}"
     return f"""
     <div class="bx-score">
       <div class="bx-side bx-side-R">
         <div class="bx-side-k">ROJO</div><div class="bx-side-n">Lado rojo</div>
         <div class="bx-total">{totales["R"]}</div><div class="bx-prov">{_puntos(provisional["R"])}</div>
-        <div class="bx-dots">{_bolitas(restantes["R"], bolas["R"])}</div>
+        <div class="bx-dots">{_bolitas(restantes["R"], bolas["R"])}</div>{_pendientes(pendientes["R"])}
       </div>
       <div class="bx-mid">
         <div class="bx-mid-k">PARCIAL</div><div class="bx-mid-n">{centro_n}</div>
@@ -205,7 +295,7 @@ def marcador(*, totales: dict, provisional: dict, restantes: dict, parcial: int,
       <div class="bx-side bx-side-A">
         <div class="bx-side-k">AZUL</div><div class="bx-side-n">Lado azul</div>
         <div class="bx-total">{totales["A"]}</div><div class="bx-prov">{_puntos(provisional["A"])}</div>
-        <div class="bx-dots">{_bolitas(restantes["A"], bolas["A"])}</div>
+        <div class="bx-dots">{_bolitas(restantes["A"], bolas["A"])}</div>{_pendientes(pendientes["A"])}
       </div>
     </div>"""
 
@@ -220,7 +310,8 @@ def _paso(analisis: dict) -> str:
 
 def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[str], puntos: dict,
                         box_blanca: int | None, completo: bool, terminado: bool, totales: dict,
-                        analisis: dict | None = None, n_lanz: int = 13) -> str:
+                        analisis: dict | None = None, n_lanz: int = 13, n_pendientes: int = 0,
+                        blanca_a_cruz: bool = False) -> str:
     """Contenido de la tarjeta «Lanzamiento actual» (los botones los pone la página)."""
     from componentes.pista import fmt_angulo
     analisis = analisis or {}
@@ -234,9 +325,13 @@ def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[st
                 f'<div class="bx-ganador-t">{titulo}</div>'
                 f'<div class="bx-ganador-m">{r} – {a}</div></div>')
     if completo:
+        if n_pendientes:
+            siguiente = (f'Quedan {n_pendientes} bola{"s" if n_pendientes > 1 else ""} de penalización: '
+                         'pulsa «Bolas de penalización» para lanzarlas al cuadro diana.')
+        else:
+            siguiente = 'Para continuar, pulsa «Siguiente parcial» debajo de la secuencia.'
         return (cab + f'<div class="bx-vacio">{chip_bola("B", "B", True)}<div><b>Parcial completo.</b> '
-                f'Resultado: rojo {puntos["R"]} – {puntos["A"]} azul. '
-                f'Pulsa «Siguiente parcial» para continuar.</div></div>')
+                f'Resultado: rojo {puntos["R"]} – {puntos["A"]} azul. {siguiente}</div></div>')
     if bola is None:
         if box_blanca is not None:
             return (cab + f'<div class="bx-vacio">{chip_bola("B", "B", True)}<div><b>Empieza el parcial.</b> '
@@ -248,6 +343,8 @@ def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[st
         badge = f'<span class="bx-badge bx-badge-aviso">Colisión · desplaza {escape(", ".join(movidas))}</span>'
     else:
         badge = '<span class="bx-badge bx-badge-ok">Sin colisión</span>'
+    if "B" in movidas and blanca_a_cruz:
+        badge += ' <span class="bx-badge bx-badge-aviso">Blanca fuera → a la cruz (10.11)</span>'
     if bola["fuera"]:
         posicion = "Fuera"
     else:
@@ -272,20 +369,95 @@ def tarjeta_lanzamiento(*, lanzamiento: int, bola: dict | None, movidas: list[st
       </div>"""
 
 
-def tabla_secuencia(historial: list[dict], penalizaciones: list[dict] = ()) -> str:
-    """Tabla con los lanzamientos confirmados del parcial, del más reciente al primero."""
+def _resultado_diana(dentro: bool | None) -> str:
+    if dentro:
+        return '<span class="bx-paso-si">Dentro del cuadro diana · +1</span>'
+    return '<span class="bx-gris">Fuera del cuadro diana</span>'
+
+
+def tarjeta_penalizacion(*, color: str | None, n: int, total: int, bola: dict | None, dentro: bool,
+                         puntos_juego: dict, puntos_pen: dict, box: int | None) -> str:
+    """Tarjeta de la fase de bolas de penalización (reglamento 16.2)."""
+    cab = (f'<div class="bx-card-h"><span class="bx-card-t">Bolas de penalización</span>'
+           f'<span class="bx-card-x">{min(n, total)} de {total}</span></div>')
+    resumen = (f'Juego: rojo {puntos_juego["R"]} – {puntos_juego["A"]} azul · '
+               f'Penalización: rojo +{puntos_pen["R"]} – +{puntos_pen["A"]} azul.')
+    if color is None and bola is None:
+        total_r, total_a = puntos_juego["R"] + puntos_pen["R"], puntos_juego["A"] + puntos_pen["A"]
+        return (cab + f'<div class="bx-vacio">{chip_bola("B", "B", True)}<div><b>Penalizaciones lanzadas.</b> '
+                f'Resultado del parcial: rojo {total_r} – {total_a} azul ({resumen}) '
+                'Para continuar, pulsa «Siguiente parcial» debajo de la secuencia.</div></div>')
+    if bola is None:
+        return (cab + f'<div class="bx-vacio">{chip_bola(color + "1", color, True)}<div>'
+                f'<b>Lanza el lado {NOMBRES[color].lower()}</b> desde el box {box}. Pista vacía: arrastra '
+                'la bola al cuadro diana (35 × 35 cm en la cruz). Puntúa si queda dentro sin tocar las líneas.'
+                f'<br><span class="bx-gris">{resumen}</span></div></div>')
+    badge = (f'<span class="bx-badge bx-badge-ok">+1 punto</span>' if dentro
+             else '<span class="bx-badge bx-badge-aviso">Sin punto</span>')
+    posicion = "Fuera" if bola["fuera"] else f'{fmt(bola["x"])} · {fmt(bola["y"])} m'
+    return cab + f"""
+      <div class="bx-throw">
+        {chip_bola(bola["id"], bola["color"], True)}
+        <div><div class="bx-throw-id">{escape(bola["id"])} · {NOMBRES[bola["color"]]}</div>
+             <div class="bx-throw-sub">Bola de penalización desde el box {bola.get("box") or "—"}</div></div>
+        {badge}
+      </div>
+      <div class="bx-facts">
+        <div><span>Posición</span><b>{posicion}</b></div>
+        <div><span>Cuadro diana</span><b>{_resultado_diana(dentro)}</b></div>
+        <div><span>Parcial</span><b>{resumen}</b></div>
+      </div>"""
+
+
+def aviso_sin_partido() -> str:
+    """Pantalla del registro cuando no hay un partido creado desde «Nuevo partido»."""
+    return f"""
+    <div class="bx-sin-partido">
+      <div class="bx-sin-bolas">{chip_bola("R1", "R", True)}{chip_bola("B", "B", True)}{chip_bola("A1", "A", True)}</div>
+      <div class="bx-sin-t">No hay ningún partido abierto</div>
+      <div class="bx-sin-p">La pista se abre con un partido creado en «Nuevo partido»: así cada lanzamiento
+        queda guardado con su jugador, su box y su parcial en la base de datos.</div>
+    </div>"""
+
+
+def _infraccion(p: dict) -> str:
+    """Chip de una infracción (formato nuevo con «tipo» o el antiguo de bolas extra)."""
+    cuando = f'Lanz. {p["orden"]}' if p.get("fase", "juego") == "juego" else "Penalizaciones"
+    partes = [escape(p.get("tipo") or "Penalización")]
+    if p.get("bola"):
+        partes.append(f'retirada {escape(p["bola"])}')
+    if p.get("bolas"):
+        otro = NOMBRES["A" if p["color"] == "R" else "R"].lower()
+        partes.append(f'+{p["bolas"]} bola{"s" if p["bolas"] > 1 else ""} de penalización para {otro}')
+    clase = "bx-chip bx-chip-pen" if p.get("tarjeta") else "bx-chip"
+    return (f'<span class="{clase}">{cuando} · {NOMBRES[p["color"]].lower()}: '
+            f'{" · ".join(partes)}</span>')
+
+
+def tabla_secuencia(historial: list[dict], penalizaciones: list[dict] = (), tiros: list[dict] = ()) -> str:
+    """Tabla con los lanzamientos confirmados del parcial, del más reciente al primero.
+
+    ``penalizaciones``: infracciones del parcial. ``tiros``: bolas de penalización ya lanzadas.
+    """
     from componentes.pista import fmt_angulo
     cab = (f'<div class="bx-card-h"><span class="bx-card-t">Secuencia del parcial</span>'
            f'<span class="bx-card-x">{len(historial)} confirmados</span></div>')
     pen = ""
     if penalizaciones:
-        items = []
-        for p in penalizaciones:
-            otro = "azul" if p["color"] == "R" else "rojo"
-            retirada = f' · retirada {escape(p["bola"])}' if p.get("bola") else ""
-            items.append(f'<span class="bx-chip">Lanz. {p["orden"]}: penalización {NOMBRES[p["color"]].lower()}'
-                         f'{retirada} → +{p["bolas"]} {otro}</span>')
-        pen = f'<div class="bx-pens">{" ".join(items)}</div>'
+        pen = f'<div class="bx-pens">{" ".join(_infraccion(p) for p in penalizaciones)}</div>'
+    if tiros:
+        def posicion(t: dict) -> str:
+            return "Fuera" if t.get("fuera") else f'{fmt(t.get("x"))} · {fmt(t.get("y"))} m'
+        filas_pen = "".join(
+            f'<tr><td class="n">P{i}</td><td><div class="bx-celda-bola">{chip_bola(t["bola"], t["color"])}'
+            f'{escape(t["bola"])}</div></td><td>B{t.get("box") or "—"}</td>'
+            f'<td>{posicion(t)}</td><td>{_resultado_diana(t.get("dentro"))}</td></tr>'
+            for i, t in enumerate(tiros, 1))
+        pen += f"""
+      <table class="bx-tabla">
+        <thead><tr><th>#</th><th>Bola de penalización</th><th>Box</th><th>Posición</th><th>Resultado</th></tr></thead>
+        <tbody>{filas_pen}</tbody>
+      </table>"""
     if not historial:
         return cab + pen + '<div class="bx-vacio">Todavía no hay lanzamientos confirmados en este parcial.</div>'
     filas = []
@@ -300,6 +472,8 @@ def tabla_secuencia(historial: list[dict], penalizaciones: list[dict] = ()) -> s
             tipo_html += ' <span class="bx-chip bx-chip-pen">Penalizada</span>'
         if b.get("encima_de"):
             tipo_html += f' <span class="bx-chip">Encima de {escape(b["encima_de"])}</span>'
+        if h.get("blanca_a_cruz"):
+            tipo_html += ' <span class="bx-chip">Blanca a la cruz</span>'
         box_html = f'B{b["box"]} · {escape(h.get("pos_box", "—"))}' if b.get("box") else "—"
         filas.append(f"""
           <tr>
