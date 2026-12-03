@@ -17,9 +17,16 @@ CLASES_POR_MODALIDAD = {
     "Parejas": ("BC3", "BC4"),
     "Equipos": ("BC1", "BC2"),
 }
-BOXES_POR_LADO = {
-    "rojo": (1, 3, 5),
-    "azul": (2, 4, 6),
+BOXES_POR_MODALIDAD = {
+    modalidad: {
+        lado: tuple(
+            numero
+            for numero, color in datos["boxes"].items()
+            if color == color_lado
+        )
+        for lado, color_lado in (("rojo", "R"), ("azul", "A"))
+    }
+    for modalidad, datos in MODALIDADES.items()
 }
 
 
@@ -83,57 +90,57 @@ else:
         "azul": [],
     }
 
-    if modalidad == "Equipos":
-        st.markdown("### Integrantes y boxes")
-        for lado, id_equipo, columna in (
-            ("rojo", equipo_rojo, col_rojo),
-            ("azul", equipo_azul, col_azul),
-        ):
-            with columna:
-                st.markdown(f"**Equipo {lado}**")
-                if id_equipo is None:
-                    st.caption("Selecciona el equipo para asignar sus integrantes.")
-                    continue
-                jugadores_lado = jugadores_por_equipo[id_equipo]
-                if len(jugadores_lado) < 3:
-                    st.warning(
-                        f"El equipo {equipos_por_id[id_equipo]} necesita al menos "
-                        "tres jugadores registrados para competir por equipos."
+    st.markdown("### Integrantes y boxes")
+    for lado, id_equipo, columna in (
+        ("rojo", equipo_rojo, col_rojo),
+        ("azul", equipo_azul, col_azul),
+    ):
+        with columna:
+            st.markdown(f"**Equipo {lado}**")
+            if id_equipo is None:
+                st.caption("Selecciona el equipo para asignar sus integrantes.")
+                continue
+            jugadores_lado = jugadores_por_equipo[id_equipo]
+            boxes_lado = BOXES_POR_MODALIDAD[modalidad][lado]
+            if len(jugadores_lado) < len(boxes_lado):
+                st.warning(
+                    f"El equipo {equipos_por_id[id_equipo]} necesita al menos "
+                    f"{len(boxes_lado)} jugador(es) para la modalidad {modalidad}."
+                )
+            opciones_jugador = [jugador["id_jugador"] for jugador in jugadores_lado]
+            nombres_jugadores = {
+                jugador["id_jugador"]: jugador["nombre_jugador"]
+                for jugador in jugadores_lado
+            }
+            for indice, box in enumerate(boxes_lado, start=1):
+                c_jugador, c_box = st.columns([3, 1])
+                with c_jugador:
+                    id_jugador = st.selectbox(
+                        f"Integrante {indice} ({lado})",
+                        options=opciones_jugador,
+                        format_func=nombres_jugadores.__getitem__,
+                        index=None,
+                        placeholder="Selecciona un jugador",
+                        key=f"jugador_{lado}_{id_equipo}_{indice}",
                     )
-                opciones_jugador = [jugador["id_jugador"] for jugador in jugadores_lado]
-                nombres_jugadores = {
-                    jugador["id_jugador"]: jugador["nombre_jugador"]
-                    for jugador in jugadores_lado
-                }
-                for indice, _ in enumerate(BOXES_POR_LADO[lado], start=1):
-                    c_jugador, c_box = st.columns([3, 1])
-                    with c_jugador:
-                        id_jugador = st.selectbox(
-                            f"Integrante {indice} ({lado})",
-                            options=opciones_jugador,
-                            format_func=nombres_jugadores.__getitem__,
-                            index=None,
-                            placeholder="Selecciona un jugador",
-                            key=f"jugador_{lado}_{id_equipo}_{indice}",
-                        )
-                    with c_box:
-                        box_seleccionado = st.selectbox(
-                            f"Box {indice} ({lado})",
-                            options=BOXES_POR_LADO[lado],
-                            index=indice - 1,
-                            key=f"box_{lado}_{indice}",
-                        )
-                    asignaciones[lado].append(
-                        {
-                            "id_jugador": id_jugador,
-                            "nombre_jugador": (
-                                nombres_jugadores.get(id_jugador)
-                                if id_jugador is not None
-                                else None
-                            ),
-                            "box": box_seleccionado,
-                        }
+                with c_box:
+                    box_seleccionado = st.selectbox(
+                        f"Box {indice} ({lado})",
+                        options=boxes_lado,
+                        index=boxes_lado.index(box),
+                        key=f"box_{modalidad}_{lado}_{indice}",
                     )
+                asignaciones[lado].append(
+                    {
+                        "id_jugador": id_jugador,
+                        "nombre_jugador": (
+                            nombres_jugadores.get(id_jugador)
+                            if id_jugador is not None
+                            else None
+                        ),
+                        "box": box_seleccionado,
+                    }
+                )
 
     enviado = st.button(
         "Crear partido",
@@ -156,23 +163,22 @@ else:
         ):
             errores.append("Los equipos rojo y azul deben ser diferentes.")
 
-        if modalidad == "Equipos":
-            for lado in ("rojo", "azul"):
-                seleccionados = asignaciones[lado]
-                if any(asignacion["id_jugador"] is None for asignacion in seleccionados):
-                    errores.append(f"Selecciona los tres integrantes del equipo {lado}.")
-                ids_jugadores = [
-                    asignacion["id_jugador"]
-                    for asignacion in seleccionados
-                    if asignacion["id_jugador"] is not None
-                ]
-                if len(ids_jugadores) != len(set(ids_jugadores)):
-                    errores.append(
-                        f"Cada integrante del equipo {lado} debe ser distinto."
-                    )
-                boxes = [asignacion["box"] for asignacion in seleccionados]
-                if len(boxes) != len(set(boxes)):
-                    errores.append(f"Asigna un box distinto a cada integrante {lado}.")
+        for lado in ("rojo", "azul"):
+            seleccionados = asignaciones[lado]
+            if any(asignacion["id_jugador"] is None for asignacion in seleccionados):
+                errores.append(f"Selecciona todos los integrantes del equipo {lado}.")
+            ids_jugadores = [
+                asignacion["id_jugador"]
+                for asignacion in seleccionados
+                if asignacion["id_jugador"] is not None
+            ]
+            if len(ids_jugadores) != len(set(ids_jugadores)):
+                errores.append(
+                    f"Cada integrante del equipo {lado} debe ser distinto."
+                )
+            boxes = [asignacion["box"] for asignacion in seleccionados]
+            if len(boxes) != len(set(boxes)):
+                errores.append(f"Asigna un box distinto a cada integrante {lado}.")
 
         if errores:
             for error in errores:
@@ -201,7 +207,7 @@ else:
                     "modalidad": modalidad,
                     "equipo_rojo": equipos_por_id[equipo_rojo],
                     "equipo_azul": equipos_por_id[equipo_azul],
-                    "integrantes": asignaciones if modalidad == "Equipos" else {},
+                    "integrantes": asignaciones,
                 }
                 st.session_state["registro"] = {
                     "base": [],

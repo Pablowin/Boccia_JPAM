@@ -60,13 +60,43 @@ def guardar_deshacer(reg: dict) -> None:
 
 
 # ── Acciones de los botones ─────────────────────────────────────────────────
+def integrante_de_lanzamiento(
+    partido: dict, modalidad: str, bola: dict | None
+) -> dict | None:
+    if not bola or not bola.get("box"):
+        return None
+
+    color = bola["color"]
+    if color == "B":
+        color = MODALIDADES[modalidad]["boxes"].get(bola["box"])
+    lado = {"R": "rojo", "A": "azul"}.get(color)
+    if lado is None:
+        return None
+
+    return next(
+        (
+            integrante
+            for integrante in partido.get("integrantes", {}).get(lado, [])
+            if integrante.get("box") == bola["box"]
+        ),
+        None,
+    )
+
+
 def _confirmar(reg: dict) -> None:
     """Pasa el lanzamiento en curso al historial con su análisis (ángulo, paso, tipo)."""
     bola = next(b for b in reg["trabajo"] if b["id"] == reg["lanzada"])
+    integrante = integrante_de_lanzamiento(
+        st.session_state.partido,
+        st.session_state.modalidad,
+        bola,
+    )
     bola["encima_de"] = encima_de(bola, reg["trabajo"]) if bola.get("encima") else None
     reg["historial"].append({
         "orden": len(reg["historial"]) + 1,
         "bola": copy.deepcopy(bola),
+        "id_jugador": integrante.get("id_jugador") if integrante else None,
+        "nombre_jugador": integrante.get("nombre_jugador") if integrante else None,
         "movidas": bolas_movidas(reg),
         "puntos": dict(reg["puntos"]),
         "tipo": st.session_state.get("tipo_lanz") or TIPOS_LANZAMIENTO[0],
@@ -186,9 +216,9 @@ bolas_color = total_bolas(reg["extra"])
 n_lanz = 1 + bolas_color["R"] + bolas_color["A"]
 
 with st.container(key="cabecera"):
-    cab_izq, cab_der = st.columns([3, 2], vertical_alignment="center")
+    cab_izq, cab_der = st.columns([4, 1], vertical_alignment="center")
     cab_izq.html(cabecera("Registro de lanzamientos"))
-    controles = cab_der.container()     # se rellena después de leer la pista (ver abajo)
+    cab_der.toggle("Rejilla de zonas", key="rejilla")
 
 mensaje_inicio = st.session_state.pop("mensaje_inicio_partido", None)
 if mensaje_inicio:
@@ -199,16 +229,16 @@ if partido.get("nombre"):
         f"**{partido['nombre']}** · {partido['modalidad']} {partido['clase']}  \n"
         f"🔴 {partido['equipo_rojo']} · 🔵 {partido['equipo_azul']}"
     )
-    if partido["modalidad"] == "Equipos":
-        filas_integrantes = [
-            {
-                "Equipo": partido[f"equipo_{lado}"],
-                "Integrante": integrante["nombre_jugador"],
-                "Box": integrante["box"],
-            }
-            for lado, integrantes in partido["integrantes"].items()
-            for integrante in integrantes
-        ]
+    filas_integrantes = [
+        {
+            "Equipo": partido[f"equipo_{lado}"],
+            "Integrante": integrante["nombre_jugador"],
+            "Box": integrante["box"],
+        }
+        for lado, integrantes in partido.get("integrantes", {}).items()
+        for integrante in integrantes
+    ]
+    if filas_integrantes:
         st.dataframe(filas_integrantes, hide_index=True, width="stretch")
 
 col_pista, col_panel = st.columns([6, 5], gap="large")
@@ -241,22 +271,9 @@ if valor and valor.get("version") == reg["version"]:
 en_juego = bool(reg["trabajo"]) or bool(partido["resultados"])
 completo = not terminado and len(reg["base"]) == n_lanz and not reg["lanzada"]
 lanzada = next((b for b in reg["trabajo"] if b["id"] == reg["lanzada"]), None)
+integrante_lanzamiento = integrante_de_lanzamiento(partido, modalidad, lanzada)
 blanca_pendiente = not any(b["color"] == "B" for b in reg["trabajo"])
 totales = {c: sum(r[c] for r in partido["resultados"]) for c in ("R", "A")}
-modalidad_fijada = bool(partido.get("nombre")) or en_juego
-if partido.get("nombre"):
-    ayuda_modalidad = "Se fija al crear el partido"
-elif en_juego:
-    ayuda_modalidad = "Se fija al empezar el partido"
-else:
-    ayuda_modalidad = None
-
-with controles:
-    c1, c2 = st.columns([3, 2], vertical_alignment="center")
-    c1.segmented_control("Modalidad", list(MODALIDADES), key="modalidad", required=True,
-                         disabled=modalidad_fijada, label_visibility="collapsed",
-                         help=ayuda_modalidad)
-    c2.toggle("Rejilla de zonas", key="rejilla")
 
 with col_panel:
     st.html(marcador(
@@ -269,6 +286,8 @@ with col_panel:
         resultados=partido["resultados"],
         terminado=terminado,
         bolas=bolas_color,
+        nombre_rojo=partido.get("equipo_rojo"),
+        nombre_azul=partido.get("equipo_azul"),
     ))
 
     with st.container(key="tarjeta_actual"):
@@ -283,6 +302,13 @@ with col_panel:
             totales=totales,
             analisis=analizar_lanzamiento(lanzada, reg["base"], st.session_state.pos_box),
             n_lanz=n_lanz,
+            jugador=(
+                integrante_lanzamiento.get("nombre_jugador")
+                if integrante_lanzamiento
+                else None
+            ),
+            nombre_rojo=partido.get("equipo_rojo"),
+            nombre_azul=partido.get("equipo_azul"),
         ))
         if terminado:
             st.button("Nuevo partido", type="primary", icon=":material/add:", width="stretch",
