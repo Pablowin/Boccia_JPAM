@@ -27,6 +27,23 @@ POSICIONES_BOX = {"Delante": -0.42, "Medio": -1.25, "Atrás": -2.08}
 # Distancia máxima entre centros para considerar que una bola está encima de otra (m).
 DIST_ENCIMA = 0.12
 
+# Líneas oficiales (m). Mismos valores que CRUZ, LADO_DIANA y RADIO_REAL en el JS.
+ANCHO, LARGO = 6.0, 10.0
+CRUZ = (3.0, 5.0)
+LADO_DIANA = 0.35            # medida interior del cuadro diana (reglamento 16.2.1)
+RADIO_BOLA = 0.0425          # bola reglamentaria: unos 8,5 cm de diámetro
+CONTRARIO = {"R": "A", "A": "R"}
+
+# Infracciones del reglamento (16) que se registran en la pista:
+# nombre -> (bolas de penalización para el contrario, retirada de la bola, tarjeta amarilla).
+INFRACCIONES = {
+    "Bola de penalización": (1, False, False),
+    "Retirada de la bola": (0, True, False),
+    "Bola de penalización + retirada": (1, True, False),
+    "Bola de penalización + tarjeta amarilla": (1, False, True),
+    "Tarjeta amarilla": (0, False, True),
+}
+
 # Boxes de cada lado y número de parciales por modalidad.
 # Por confirmar con el reglamento del proyecto (docs/reglamento.md).
 MODALIDADES = {
@@ -48,50 +65,148 @@ def box_diana(modalidad: str, parcial: int) -> int:
     return 1 + (parcial - 1) % 6                # boxes 1 a 6
 
 
-def total_bolas(extra: dict | None) -> dict:
-    """Bolas de cada color en el parcial: 6 más las extra por penalizaciones del contrario."""
-    extra = extra or {}
-    return {c: BOLAS_POR_COLOR + extra.get(c, 0) for c in ("R", "A")}
+def boxes_color(modalidad: str, color: str) -> list[int]:
+    """Boxes de un color en la modalidad, de menor a mayor."""
+    return sorted(n for n, c in MODALIDADES[modalidad]["boxes"].items() if c == color)
 
 
 def boxes_de(modalidad: str, parcial: int, bolas: list[dict], activo: bool = True,
-             extra: dict | None = None) -> list[dict]:
+             box_penalizacion: int | None = None) -> list[dict]:
     """Estado de los 6 boxes: color, cuántas bolas le quedan y si guarda la blanca.
 
-    Las bolas extra (penalización) se asignan al primer box de cada color.
+    Con ``box_penalizacion`` (fase de bolas de penalización) solo ese box tiene
+    una bola para lanzar y no hay blanca.
     """
     asignacion = MODALIDADES[modalidad]["boxes"]
     por_box = BOLAS_POR_COLOR // (len(asignacion) // 2)
-    primer_box = {c: min(n for n, col in asignacion.items() if col == c) for c in ("R", "A")}
-    extra = extra or {}
     diana = box_diana(modalidad, parcial)
-    blanca_pendiente = activo and not any(b["color"] == "B" for b in bolas)
+    fase_pen = box_penalizacion is not None
+    blanca_pendiente = activo and not fase_pen and not any(b["color"] == "B" for b in bolas)
     boxes = []
     for numero in range(1, 7):
         color = asignacion.get(numero)
-        cupo = por_box if color else 0
-        if color and primer_box[color] == numero:
-            cupo += extra.get(color, 0)
-        lanzadas = sum(1 for b in bolas if b.get("box") == numero and b["color"] == color)
+        if fase_pen:
+            cupo = 1 if numero == box_penalizacion else 0
+            lanzadas = 0
+        else:
+            cupo = por_box if color else 0
+            lanzadas = sum(1 for b in bolas if b.get("box") == numero and b["color"] == color)
         boxes.append({
             "numero": numero,
             "color": color,
             "cupo": cupo,
             "restantes": cupo - lanzadas if activo else 0,
-            "diana": numero == diana,
+            "diana": numero == diana and not fase_pen,
             "blanca": blanca_pendiente and numero == diana,
         })
     return boxes
 
 
-def siguientes(bolas: list[dict], extra: dict | None = None) -> dict:
-    """Id que recibirá la próxima bola de cada color (None si ya no quedan)."""
-    total = total_bolas(extra)
+def siguientes(bolas: list[dict], penalizacion: tuple[str, str] | None = None) -> dict:
+    """Id que recibirá la próxima bola de cada color (None si ya no quedan).
+
+    En la fase de penalizaciones, ``penalizacion = (color, id_bola)``: solo lanza ese color.
+    """
+    if penalizacion:
+        color, id_bola = penalizacion
+        return {c: id_bola if c == color else None for c in ("R", "A")}
     res = {}
     for color in ("R", "A"):
         n = sum(b["color"] == color for b in bolas)
-        res[color] = f"{color}{n + 1}" if n < total[color] else None
+        res[color] = f"{color}{n + 1}" if n < BOLAS_POR_COLOR else None
     return res
+
+
+# ── Reglamento: blanca fuera (10.11) ────────────────────────────────────────
+def zona(x: float | None, y: float | None) -> str:
+    """(x, y) en metros -> código de zona, p. ej. (1.25, 3.5) -> "2I34". Igual que ``zona`` del JS."""
+    if x is None or y is None or not (0 <= x <= ANCHO and 0 <= y <= LARGO):
+        return "F"
+    col = min(math.floor(x), int(ANCHO) - 1) + 1
+    lado = "I" if x - (col - 1) < 0.5 else "D"
+    ini = min(math.floor(y), int(LARGO) - 1)
+    return f"{col}{lado}{ini}{ini + 1}"
+
+
+def en_zona_no_valida(x: float, y: float) -> bool:
+    """Entre la línea de lanzamiento y la V (la V va de (0, 3) a (3, 1,5) y a (6, 3))."""
+    return y < 3 - 0.5 * min(x, ANCHO - x)
+
+
+def punto_cruz(bolas: list[dict]) -> tuple[float, float]:
+    """Dónde se coloca la blanca sacada del campo (reglamento 10.11.1 y 10.11.2).
+
+    En la cruz; si ya hay una bola cubriéndola, lo más cerca posible delante de la
+    cruz (hacia la línea de lanzamiento) y centrada entre las líneas laterales.
+    """
+    def ocupado(y: float) -> bool:
+        return any(b["id"] != "B" and not b.get("fuera") and b.get("x") is not None
+                   and math.hypot(b["x"] - CRUZ[0], b["y"] - y) < 2 * RADIO_BOLA for b in bolas)
+    y = CRUZ[1]
+    while y > 0 and ocupado(y):
+        y = round(y - 0.01, 2)
+    return CRUZ[0], y
+
+
+def recolocar_blanca(base: list[dict], trabajo: list[dict], lanzada: str | None) -> bool:
+    """Si la blanca, que estaba en juego, ha salido del campo o ha quedado en la zona no
+    válida, la pone en la cruz (``punto_cruz``). Cambia ``trabajo``; devuelve si la ha movido.
+
+    No se aplica al propio lanzamiento de la blanca: esa blanca es no válida (10.5).
+    """
+    if lanzada == "B":
+        return False
+    antes = next((b for b in base if b["id"] == "B"), None)
+    ahora = next((b for b in trabajo if b["id"] == "B"), None)
+    if not antes or antes.get("fuera") or not ahora:
+        return False
+    if not ahora.get("fuera") and ahora.get("x") is not None and not en_zona_no_valida(ahora["x"], ahora["y"]):
+        return False
+    x, y = punto_cruz(trabajo)
+    ahora.update(x=x, y=y, fuera=False, zona=zona(x, y), dist=None, recolocada=True)
+    for b in trabajo:
+        if b["id"] != "B" and not b.get("fuera") and b.get("x") is not None:
+            b["dist"] = round(math.hypot(b["x"] - x, b["y"] - y), 2)
+    return True
+
+
+# ── Reglamento: bolas de penalización (16.2) ────────────────────────────────
+def en_cuadro_diana(x: float | None, y: float | None) -> bool:
+    """La bola puntúa si se detiene dentro del cuadro diana sin tocar sus líneas (16.2.1)."""
+    if x is None or y is None:
+        return False
+    margen = LADO_DIANA / 2 - RADIO_BOLA
+    return abs(x - CRUZ[0]) < margen and abs(y - CRUZ[1]) < margen
+
+
+def bolas_concedidas(infracciones: list[dict]) -> list[str]:
+    """Color que lanza cada bola de penalización, en el orden en que se concedieron."""
+    return [CONTRARIO[i["color"]] for i in infracciones for _ in range(i.get("bolas", 0))]
+
+
+def pendientes_penalizacion(infracciones: list[dict], tiros: list[dict]) -> dict:
+    """Bolas de penalización que le quedan por lanzar a cada color."""
+    concedidas = bolas_concedidas(infracciones)
+    return {c: concedidas.count(c) - sum(t["color"] == c for t in tiros) for c in ("R", "A")}
+
+
+def siguiente_penalizacion(infracciones: list[dict], tiros: list[dict]) -> str | None:
+    """Color que lanza la próxima bola de penalización (16.2.3), o None si no quedan.
+
+    Empieza quien recibió la primera y luego se alterna mientras al otro le queden.
+    """
+    quedan = pendientes_penalizacion(infracciones, tiros)
+    if not any(n > 0 for n in quedan.values()):
+        return None
+    if not tiros:
+        return bolas_concedidas(infracciones)[0]
+    ultimo = tiros[-1]["color"]
+    return CONTRARIO[ultimo] if quedan[CONTRARIO[ultimo]] > 0 else ultimo
+
+
+def puntos_penalizacion(tiros: list[dict]) -> dict:
+    """Puntos conseguidos con las bolas de penalización (1 por bola dentro del cuadro diana)."""
+    return {c: sum(1 for t in tiros if t["color"] == c and t.get("dentro")) for c in ("R", "A")}
 
 
 def puntuacion(bolas: list[dict]) -> dict:
@@ -183,6 +298,7 @@ def pista_interactiva(
     rejilla: bool = True,
     pos: str = "Medio",
     pos_boxes: dict | None = None,
+    modo: str = "juego",
     alto: int = 1250,
     key: str | None = None,
 ) -> dict | None:
@@ -195,6 +311,8 @@ def pista_interactiva(
     - ``siguientes``: salida de :func:`siguientes`.
     - ``version``: se incrementa cada vez que Python cambia el estado
       (Siguiente, Cancelar...). El componente solo se resincroniza entonces.
+    - ``modo``: ``"juego"`` o ``"penalizacion"`` (pista vacía, lanzamiento al
+      cuadro diana; reglamento 16.2).
 
     Devuelve ``{"version", "lanzada", "bolas", "puntos": {"R", "A"}}``.
     Streamlit conserva el último valor entre reruns, así que hay que
@@ -211,6 +329,7 @@ def pista_interactiva(
         rejilla=rejilla,
         pos=pos,
         pos_boxes=pos_boxes or {},
+        modo=modo,
         alto=alto,
         key=key,
         default=None,
