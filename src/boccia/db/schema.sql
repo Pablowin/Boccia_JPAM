@@ -14,11 +14,18 @@ CREATE TABLE IF NOT EXISTS jugador (
 );
 
 -- id_equipo1 es el rojo e id_equipo2 el azul.
+-- modalidad (Individual / Parejas / Equipos), clase (BC1-BC4), competicion (Liga,
+-- Campeonato de España...) y fecha (AAAA-MM-DD) son opcionales: sirven para filtrar el análisis.
+-- En bases de datos antiguas, conexion.crear_tablas añade estas columnas si faltan.
 CREATE TABLE IF NOT EXISTS partido (
     id_partido     INTEGER PRIMARY KEY,
     id_equipo1     INTEGER NOT NULL REFERENCES equipo (id_equipo),
     id_equipo2     INTEGER NOT NULL REFERENCES equipo (id_equipo),
     nombre_partido TEXT NOT NULL,
+    modalidad      TEXT,
+    clase          TEXT,
+    competicion    TEXT,
+    fecha          TEXT,
     CHECK (id_equipo1 <> id_equipo2)
 );
 

@@ -1,5 +1,6 @@
 # Base de datos y datos procesados (se regeneran con scripts/)
 data/boccia.db*
+data/demo.db*
 data/processed/*
 !data/processed/.gitkeep
 

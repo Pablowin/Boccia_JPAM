@@ -97,12 +97,45 @@ def test_penalizacion_durante_la_fase_de_penalizaciones():
 
 
 def test_boxes_en_fase_de_penalizacion():
-    boxes = boxes_de("Parejas", 1, [], box_penalizacion=4)
-    assert [b["restantes"] for b in boxes] == [0, 0, 0, 1, 0, 0]
+    # Parejas: rojo en 2 y 4, azul en 3 y 5. Al rojo le quedan 2 bolas y las lanza desde el box 4.
+    boxes = boxes_de("Parejas", 1, [], box_penalizacion=4, pendientes={"R": 2, "A": 1})
+    assert [b["restantes"] for b in boxes] == [0] * 6               # no quedan bolas de juego
+    assert [b["pen"] for b in boxes] == [0, 0, 1, 2, 0, 0]          # azul espera en su primer box (3)
+    assert [b["pen_activa"] for b in boxes] == [False, False, False, True, False, False]
     assert not any(b["blanca"] or b["diana"] for b in boxes)
     assert siguientes([], ("R", "R3")) == {"R": "R3", "A": None}
     # Sin penalizaciones: 6 bolas por color, nunca más.
     assert siguientes([bola(f"R{i}", 1, 1) for i in range(1, 7)]) == {"R": None, "A": "A1"}
+
+
+def test_bolas_de_penalizacion_se_ven_en_el_box_del_no_penalizado():
+    # Individual: infracción del rojo durante el juego -> bola de penalización para el azul (box 4).
+    lanzadas = [bola("B", 3.0, 5.0), {**bola("A1", 3.1, 5.0), "box": 4}]
+    pendientes = pendientes_penalizacion([{"color": "R", "bolas": 1}], [])
+    boxes = {b["numero"]: b for b in boxes_de("Individual", 1, lanzadas, pendientes=pendientes)}
+    assert boxes[4]["pen"] == 1 and not boxes[4]["pen_activa"]     # se ve, pero no se lanza aún (16.2)
+    assert boxes[3]["pen"] == 0                                      # el penalizado no recibe nada
+    assert (boxes[4]["cupo"], boxes[4]["restantes"]) == (6, 5)       # las bolas de juego no cambian
+
+
+def test_bolas_de_penalizacion_en_el_box_elegido():
+    # Equipos: azul en 2, 4 y 6. Sin elegir, al primero; si se elige uno válido, a ese.
+    pend = {"R": 0, "A": 2}
+    assert [b["pen"] for b in boxes_de("Equipos", 1, [], pendientes=pend)] == [0, 2, 0, 0, 0, 0]
+    elegido = boxes_de("Equipos", 1, [], pendientes=pend, boxes_pen={"A": 6, "R": 4})   # 4 es azul: no vale para R
+    assert [b["pen"] for b in elegido] == [0, 0, 0, 0, 0, 2]
+
+
+def test_bolas_de_penalizacion_al_deshacer_y_al_terminar():
+    inf = [{"color": "R", "bolas": 1}]
+    # Ya lanzada la única bola: no queda ninguna en el box.
+    pend = pendientes_penalizacion(inf, [{"color": "A", "dentro": True}])
+    assert sum(b["pen"] for b in boxes_de("Individual", 1, [], box_penalizacion=0, pendientes=pend)) == 0
+    # «Atrás» quita la infracción: los pendientes se recalculan y desaparece del box.
+    assert sum(b["pen"] for b in boxes_de("Individual", 1, [], pendientes=pendientes_penalizacion([], []))) == 0
+    # Partido terminado: no se dibujan.
+    assert sum(b["pen"] for b in boxes_de("Individual", 1, [], activo=False,
+                                          pendientes=pendientes_penalizacion(inf, []))) == 0
 
 
 if __name__ == "__main__":

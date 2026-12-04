@@ -259,22 +259,43 @@ def crear_partido(
     id_equipo_rojo: int,
     id_equipo_azul: int,
     ruta=PATH_DB,
+    *,
+    modalidad: str | None = None,
+    clase: str | None = None,
+    competicion: str | None = None,
+    fecha: str | None = None,
 ) -> int:
+    """Crea el partido y devuelve su id. ``fecha`` en formato AAAA-MM-DD."""
     nombre = nombre_partido.strip()
     if not nombre:
         raise ValueError("El nombre del partido es obligatorio.")
     if id_equipo_rojo == id_equipo_azul:
         raise ValueError("Los equipos rojo y azul deben ser diferentes.")
+    competicion = (competicion or "").strip() or None
 
     with conectar(ruta) as con:
         cursor = con.execute(
             """
-            INSERT INTO partido (id_equipo1, id_equipo2, nombre_partido)
-            VALUES (?, ?, ?)
+            INSERT INTO partido
+                (id_equipo1, id_equipo2, nombre_partido, modalidad, clase, competicion, fecha)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (id_equipo_rojo, id_equipo_azul, nombre),
+            (id_equipo_rojo, id_equipo_azul, nombre, modalidad, clase, competicion, fecha),
         )
         return cursor.lastrowid
+
+
+def listar_competiciones(ruta=PATH_DB) -> list[str]:
+    """Competiciones ya usadas en algún partido (para sugerirlas al crear otro)."""
+    with conectar(ruta) as con:
+        filas = con.execute(
+            """
+            SELECT DISTINCT competicion FROM partido
+            WHERE competicion IS NOT NULL
+            ORDER BY competicion COLLATE NOCASE
+            """
+        ).fetchall()
+    return [fila["competicion"] for fila in filas]
 
 
 # ── Parciales, lanzamientos y penalizaciones ────────────────────────────────
@@ -496,4 +517,66 @@ def listar_penalizaciones(id_partido: int | None = None, ruta=PATH_DB) -> list[s
             ORDER BY pa.id_partido, pa.num_parcial, pe.id_penalizacion
             """,
             {"id_partido": id_partido},
+        ).fetchall()
+
+
+# ── Consultas para el panel de análisis ─────────────────────────────────────
+# Devuelven las filas en bruto; boccia.analisis.metricas las convierte en
+# DataFrames y calcula las variables derivadas (tipo de tiro, espacio, apoyo...).
+
+
+def lanzamientos_analisis(ruta=PATH_DB) -> list[sqlite3.Row]:
+    """Un registro por lanzamiento con todo su contexto: partido, parcial, jugador y lado.
+
+    ``lado`` es el color del equipo del jugador en ese partido (R = equipo1, A = equipo2),
+    así también se sabe quién lanza la blanca.
+    """
+    with conectar(ruta) as con:
+        return con.execute(
+            """
+            SELECT o.id_observacion, pa.id_partido, p.nombre_partido, p.modalidad, p.clase,
+                   p.competicion, p.fecha, pa.id_parcial, pa.num_parcial,
+                   o.id_jugador, j.nombre_jugador, j.id_equipo, e.nombre_equipo,
+                   CASE WHEN j.id_equipo = p.id_equipo1 THEN 'R' ELSE 'A' END AS lado,
+                   rojo.nombre_equipo AS equipo_rojo, azul.nombre_equipo AS equipo_azul,
+                   o.id_bola, b.color, o.box, o.posicion_box, o.extremidad, o.llegada, o.retirada
+            FROM observacion AS o
+            JOIN parcial AS pa ON pa.id_parcial = o.id_parcial
+            JOIN partido AS p ON p.id_partido = pa.id_partido
+            JOIN jugador AS j ON j.id_jugador = o.id_jugador
+            JOIN equipo AS e ON e.id_equipo = j.id_equipo
+            JOIN equipo AS rojo ON rojo.id_equipo = p.id_equipo1
+            JOIN equipo AS azul ON azul.id_equipo = p.id_equipo2
+            JOIN bola AS b ON b.id_bola = o.id_bola
+            ORDER BY pa.id_partido, pa.num_parcial, o.id_observacion
+            """
+        ).fetchall()
+
+
+def posiciones_analisis(ruta=PATH_DB) -> list[sqlite3.Row]:
+    """Todas las fotos de la pista: posición de cada bola tras cada lanzamiento (cm)."""
+    with conectar(ruta) as con:
+        return con.execute(
+            """
+            SELECT po.id_observacion, po.id_bola, b.color, po.x, po.y, po.elevacion
+            FROM posicion AS po
+            JOIN bola AS b ON b.id_bola = po.id_bola
+            ORDER BY po.id_observacion, po.id_bola
+            """
+        ).fetchall()
+
+
+def partidos_analisis(ruta=PATH_DB) -> list[sqlite3.Row]:
+    """Partidos con sus equipos y metadatos (también los que aún no tienen lanzamientos)."""
+    with conectar(ruta) as con:
+        return con.execute(
+            """
+            SELECT p.id_partido, p.nombre_partido, p.modalidad, p.clase, p.competicion, p.fecha,
+                   p.id_equipo1, rojo.nombre_equipo AS equipo_rojo,
+                   p.id_equipo2, azul.nombre_equipo AS equipo_azul
+            FROM partido AS p
+            JOIN equipo AS rojo ON rojo.id_equipo = p.id_equipo1
+            JOIN equipo AS azul ON azul.id_equipo = p.id_equipo2
+            ORDER BY p.id_partido
+            """
         ).fetchall()

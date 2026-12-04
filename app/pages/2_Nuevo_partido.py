@@ -1,3 +1,4 @@
+import datetime
 import sqlite3
 
 import streamlit as st
@@ -5,6 +6,7 @@ import streamlit as st
 from componentes.base_datos import (
     crear_partido,
     inicializar_base_datos,
+    listar_competiciones,
     listar_equipos,
     listar_jugadores,
 )
@@ -18,6 +20,9 @@ CLASES_POR_MODALIDAD = {
     "Equipos": ("BC1", "BC2"),
 }
 COLOR_LADO = {"rojo": "R", "azul": "A"}
+# Sugerencias para el tipo de competición (se puede escribir cualquier otra).
+COMPETICIONES_BASE = ("Liga", "Campeonato de España", "Copa", "Torneo internacional", "Amistoso",
+                      "Entrenamiento")
 
 
 st.set_page_config(page_title="Nuevo partido · Boccia", page_icon="🏁", layout="wide")
@@ -49,6 +54,18 @@ else:
         "Nombre del partido *",
         placeholder="Ejemplo: Final campeonato",
     )
+    col_competicion, col_fecha = st.columns([3, 1])
+    with col_competicion:
+        competicion = st.selectbox(
+            "Competición",
+            options=list(dict.fromkeys([*listar_competiciones(), *COMPETICIONES_BASE])),
+            index=None,
+            accept_new_options=True,
+            placeholder="Elige o escribe el tipo de competición...",
+            help="Sirve para filtrar el análisis por tipo de competición.",
+        )
+    with col_fecha:
+        fecha = st.date_input("Fecha", value=datetime.date.today(), format="DD/MM/YYYY")
 
     col_rojo, col_azul = st.columns(2)
     with col_rojo:
@@ -183,6 +200,10 @@ else:
                     nombre_partido,
                     equipo_rojo,
                     equipo_azul,
+                    modalidad=modalidad,
+                    clase=clase,
+                    competicion=competicion,
+                    fecha=fecha.isoformat() if fecha else None,
                 )
             except ValueError as error:
                 st.error(str(error))

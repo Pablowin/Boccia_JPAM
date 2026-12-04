@@ -22,10 +22,10 @@ from componentes.base_datos import guardar_parcial_pista
 from componentes.estilo import (NOMBRES, aplicar_estilo, aviso_sin_partido, cabecera, marcador, tabla_secuencia,
                                 tarjeta_lanzamiento, tarjeta_penalizacion)
 from componentes.pista import (BOLAS_POR_COLOR, CONTRARIO, INFRACCIONES, MODALIDADES, POSICIONES_BOX,
-                               TIPOS_LANZAMIENTO, analizar_lanzamiento, bolas_concedidas, box_diana, boxes_color,
-                               boxes_de, en_cuadro_diana, encima_de, pendientes_penalizacion, pista_interactiva,
-                               puntos_penalizacion, puntuacion, recolocar_blanca, siguiente_penalizacion,
-                               siguientes)
+                               TIPOS_LANZAMIENTO, analizar_lanzamiento, bolas_concedidas, box_diana,
+                               box_penalizacion_de, boxes_color, boxes_de, en_cuadro_diana, encima_de,
+                               pendientes_penalizacion, pista_interactiva, puntos_penalizacion, puntuacion,
+                               recolocar_blanca, siguiente_penalizacion, siguientes)
 
 st.set_page_config(page_title="Registro de lanzamientos · Boccia", page_icon="🎯", layout="wide")
 aplicar_estilo()
@@ -119,9 +119,7 @@ def turno_penalizacion(reg: dict, modalidad: str) -> tuple[str | None, int | Non
     color = lanzada["color"] if lanzada else siguiente_penalizacion(reg["penalizaciones"], reg["tiros_pen"])
     if color is None:
         return None, None, None
-    opciones = boxes_color(modalidad, color)
-    box = st.session_state.get(f"pen_box_{color}")
-    box = box if box in opciones else opciones[0]
+    box = box_penalizacion_de(modalidad, color, st.session_state.get(f"pen_box_{color}"))
     bola = st.session_state.get(f"pen_bola_{color}") or f"{color}1"
     return color, box, bola
 
@@ -356,6 +354,10 @@ terminado = partido["parcial"] > n_parciales or partido.get("finalizado", False)
 parcial = min(partido["parcial"], n_parciales)
 fase_pen = en_penalizaciones(reg)
 color_pen, box_pen, bola_pen = turno_penalizacion(reg, modalidad) if fase_pen else (None, None, None)
+# Bolas de penalización que le quedan a cada lado: se ven en su box desde que se conceden
+# (marcadas con «P») y se lanzan al final del parcial (16.2). Se recalculan a partir de
+# penalizaciones y tiros_pen, así que «Atrás» también las devuelve a su estado anterior.
+pendientes = pendientes_penalizacion(reg["penalizaciones"], reg["tiros_pen"])
 
 with st.container(key="cabecera"):
     cab_izq, cab_der = st.columns([4, 1], vertical_alignment="center")
@@ -406,7 +408,8 @@ with col_pista:
         trabajo=reg["trabajo"],
         lanzada=reg["lanzada"],
         boxes=boxes_de(modalidad, partido["parcial"], reg["base"], activo=not terminado,
-                       box_penalizacion=(box_pen or 0) if fase_pen else None),
+                       box_penalizacion=(box_pen or 0) if fase_pen else None, pendientes=pendientes,
+                       boxes_pen={c: st.session_state.get(f"pen_box_{c}") for c in ("R", "A")}),
         siguientes=siguientes(reg["base"], (color_pen, bola_pen) if fase_pen else None),
         orden=len(reg["historial"]) + 1,
         version=reg["version"],
@@ -435,7 +438,6 @@ if valor and valor.get("version") == reg["version"]:
 
 en_juego = bool(reg["trabajo"]) or bool(reg["historial"]) or bool(partido["resultados"])
 lanzada = next((b for b in reg["trabajo"] if b["id"] == reg["lanzada"]), None)
-pendientes = pendientes_penalizacion(reg["penalizaciones"], reg["tiros_pen"])
 n_pendientes = sum(pendientes.values())
 if fase_pen:
     completo = not terminado and color_pen is None and not reg["lanzada"]

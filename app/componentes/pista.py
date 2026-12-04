@@ -70,27 +70,48 @@ def boxes_color(modalidad: str, color: str) -> list[int]:
     return sorted(n for n, c in MODALIDADES[modalidad]["boxes"].items() if c == color)
 
 
-def boxes_de(modalidad: str, parcial: int, bolas: list[dict], activo: bool = True,
-             box_penalizacion: int | None = None) -> list[dict]:
-    """Estado de los 6 boxes: color, cuántas bolas le quedan y si guarda la blanca.
+def box_penalizacion_de(modalidad: str, color: str, elegido: int | None = None) -> int:
+    """Box donde esperan las bolas de penalización de ``color``: el elegido si es de ese
+    color; si no, el primero de ese color."""
+    opciones = boxes_color(modalidad, color)
+    return elegido if elegido in opciones else opciones[0]
 
-    Con ``box_penalizacion`` (fase de bolas de penalización) solo ese box tiene
-    una bola para lanzar y no hay blanca.
+
+def boxes_de(modalidad: str, parcial: int, bolas: list[dict], activo: bool = True,
+             box_penalizacion: int | None = None, pendientes: dict | None = None,
+             boxes_pen: dict | None = None) -> list[dict]:
+    """Estado de los 6 boxes: color, bolas de juego que le quedan, si guarda la blanca y
+    bolas de penalización que tiene esperando.
+
+    - ``pendientes``: bolas de penalización que le quedan por lanzar a cada color
+      (``pendientes_penalizacion``). Aparecen en su box desde que se conceden, marcadas
+      con «P», pero solo se lanzan al final del parcial (reglamento 16.2). Van al box
+      ``boxes_pen[color]`` o, si no se ha elegido, al primero de ese color.
+    - ``box_penalizacion``: fase de bolas de penalización; box que lanza ahora (0 = ninguno).
+      No hay bolas de juego ni blanca, y solo se puede lanzar una bola de penalización
+      de ese box.
+
+    Cada box: ``cupo`` y ``restantes`` (bolas de juego), ``pen`` (bolas de penalización
+    esperando en ese box) y ``pen_activa`` (si se puede lanzar una de ellas ahora).
     """
     asignacion = MODALIDADES[modalidad]["boxes"]
     por_box = BOLAS_POR_COLOR // (len(asignacion) // 2)
     diana = box_diana(modalidad, parcial)
     fase_pen = box_penalizacion is not None
     blanca_pendiente = activo and not fase_pen and not any(b["color"] == "B" for b in bolas)
+    pendientes = pendientes or {}
+    turno = asignacion.get(box_penalizacion) if fase_pen else None
+    donde = {c: box_penalizacion if c == turno else box_penalizacion_de(modalidad, c, (boxes_pen or {}).get(c))
+             for c in ("R", "A")}
     boxes = []
     for numero in range(1, 7):
         color = asignacion.get(numero)
         if fase_pen:
-            cupo = 1 if numero == box_penalizacion else 0
-            lanzadas = 0
+            cupo = lanzadas = 0
         else:
             cupo = por_box if color else 0
             lanzadas = sum(1 for b in bolas if b.get("box") == numero and b["color"] == color)
+        pen = max(pendientes.get(color, 0), 0) if activo and color and donde[color] == numero else 0
         boxes.append({
             "numero": numero,
             "color": color,
@@ -98,6 +119,8 @@ def boxes_de(modalidad: str, parcial: int, bolas: list[dict], activo: bool = Tru
             "restantes": cupo - lanzadas if activo else 0,
             "diana": numero == diana and not fase_pen,
             "blanca": blanca_pendiente and numero == diana,
+            "pen": pen,
+            "pen_activa": fase_pen and numero == box_penalizacion and pen > 0,
         })
     return boxes
 
@@ -307,7 +330,7 @@ def pista_interactiva(
     - ``base``: foto confirmada con el último «Siguiente» (para marcar bolas movidas).
     - ``trabajo``: posiciones actuales, aún sin confirmar.
     - ``lanzada``: id de la bola lanzada en este turno, o None.
-    - ``boxes``: salida de :func:`boxes_de`.
+    - ``boxes``: salida de :func:`boxes_de` (con las bolas de penalización pendientes).
     - ``siguientes``: salida de :func:`siguientes`.
     - ``version``: se incrementa cada vez que Python cambia el estado
       (Siguiente, Cancelar...). El componente solo se resincroniza entonces.
